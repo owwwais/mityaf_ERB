@@ -147,6 +147,12 @@ const settingsSchemas = {
     quoteValidityDays: zNumber("صلاحية العرض", { min: 1, max: 365 }),
     quoteTerms: zText(1000),
   }),
+  currency: z.object({
+    fxUSD: zNumber("سعر الدولار", { positive: true }),
+    fxEUR: zNumber("سعر اليورو", { positive: true }),
+    fxGBP: zNumber("سعر الجنيه", { positive: true }),
+    fxAED: zNumber("سعر الدرهم", { positive: true }),
+  }),
   distribution: z
     .object({
       treasuryPct: zPct("نسبة الخزينة"),
@@ -156,14 +162,18 @@ const settingsSchemas = {
     .refine((v) => v.finderPct + v.executorPct <= 100, { message: "مجموع نسبتي الجالب والمنفّذ يتجاوز 100٪", path: ["executorPct"] }),
 };
 
-const SETTINGS_SECTION_LABEL: Record<string, string> = { company: "الشركة", pricing: "التسعير", distribution: "توزيع الأرباح" };
+const SETTINGS_SECTION_LABEL: Record<string, string> = { company: "الشركة", pricing: "التسعير", distribution: "توزيع الأرباح", currency: "أسعار الصرف" };
 
 export async function saveSettings(section: keyof typeof settingsSchemas, formData: FormData): Promise<ActionResult> {
   const admin = await requireAdmin();
   const parsed = settingsSchemas[section].safeParse(formObject(formData));
   if (!parsed.success) return invalid(parsed.error);
   const db = await getDb();
-  const values = { ...parsed.data } as Record<string, unknown>;
+  let values = { ...parsed.data } as Record<string, unknown>;
+  if (section === "currency") {
+    const v = parsed.data as z.infer<typeof settingsSchemas.currency>;
+    values = { fxRates: { USD: v.fxUSD, EUR: v.fxEUR, GBP: v.fxGBP, AED: v.fxAED } };
+  }
   if ("workingWeeks" in values) values.workingWeeks = Math.round(values.workingWeeks as number);
   if ("quoteValidityDays" in values) values.quoteValidityDays = Math.round(values.quoteValidityDays as number);
   await db

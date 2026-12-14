@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
-import { LogOut, Menu, X } from "lucide-react";
+import { LogOut, Menu, Plus, X } from "lucide-react";
 import { GROUP_LABELS, MODULES, type ModuleGroup } from "@/modules/registry";
 import { FeedbackProvider } from "./feedback";
+import { Modal } from "./modal";
 import { BrandLogo, cx } from "./ui";
 
 const GROUPS: ModuleGroup[] = ["main", "finance", "work", "system"];
@@ -85,11 +86,14 @@ export function AppShell({
   company,
   userName,
   logout,
+  quickExpense,
   children,
 }: {
   company: string;
   userName: string;
   logout: () => Promise<void>;
+  /** نموذج المصروف لزر الإضافة السريعة على الجوال. */
+  quickExpense?: ReactNode;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -139,7 +143,14 @@ export function AppShell({
           </div>
         )}
 
-        <main className="mx-auto w-full max-w-[1200px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">{children}</main>
+        <main className="mx-auto w-full max-w-[1200px] px-4 pt-6 pb-28 sm:px-6 lg:px-8 lg:py-8">{children}</main>
+
+        {/* زر الإضافة السريعة: على الجوال من أي صفحة، وبه يفتح اختصار «مصروف جديد» في التطبيق المثبّت. */}
+        {quickExpense && (
+          <Modal trigger={<Plus size={26} strokeWidth={2.2} />} triggerClassName="fab no-print lg:hidden" triggerLabel="مصروف جديد" title="تسجيل مصروف" autoOpenParam="expense">
+            {quickExpense}
+          </Modal>
+        )}
       </div>
     </FeedbackProvider>
   );

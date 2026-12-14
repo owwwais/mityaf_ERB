@@ -5,6 +5,7 @@ export const metadata: Metadata = {
   title: { default: "مطياف — نظام إدارة الموارد", template: "%s — مطياف" },
   description: "المالية، التسعير، المشاريع والعملاء في مكان واحد.",
   robots: { index: false, follow: false },
+  appleWebApp: { capable: true, title: "مطياف", statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = {

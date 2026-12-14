@@ -18,6 +18,7 @@ export function Modal({
   title,
   description,
   wide,
+  autoOpenParam,
   children,
 }: {
   trigger: ReactNode;
@@ -27,15 +28,32 @@ export function Modal({
   title: string;
   description?: ReactNode;
   wide?: boolean;
+  /** يفتح النافذة تلقائياً إن كان رابط الصفحة يحمل ?quick=<القيمة> (اختصارات التطبيق المثبّت)، ثم يزيله من الرابط. */
+  autoOpenParam?: string;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
 
+  useEffect(() => {
+    if (!autoOpenParam) return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("quick") !== autoOpenParam) return;
+    url.searchParams.delete("quick");
+    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+    setOpen(true);
+  }, [autoOpenParam]);
+
   const close = useCallback(() => ref.current?.close(), []);
 
   useEffect(() => {
-    if (open && ref.current && !ref.current.open) ref.current.showModal();
+    if (!open || !ref.current || ref.current.open) return;
+    ref.current.showModal();
+    // showModal يضع التركيز على زر الإغلاق؛ الأنفع أول حقل في النموذج (أو المعلَّم data-autofocus).
+    const field = ref.current.querySelector<HTMLElement>(
+      "[data-autofocus], input:not([type=hidden]):not([type=file]):not([type=checkbox]):not([tabindex='-1']), select, textarea",
+    );
+    field?.focus();
   }, [open]);
 
   return (

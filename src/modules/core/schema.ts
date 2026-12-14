@@ -62,6 +62,8 @@ export const settings = pgTable("settings", {
   hoursOverrunAlertPct: pct().notNull().default(20),
   clientConcentrationAlertPct: pct().notNull().default(50),
 
+  /** أسعار الصرف الافتراضية لتسجيل المصروفات بعملات أخرى (ريالات لكل وحدة). */
+  fxRates: jsonb().$type<Record<string, number>>().notNull().default({ USD: 3.75, EUR: 4.05, GBP: 4.75, AED: 1.02 }),
   updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 });
 

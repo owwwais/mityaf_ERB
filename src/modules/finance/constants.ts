@@ -31,9 +31,24 @@ export const toOptions = (map: Record<string, string>) => Object.entries(map).ma
 
 export const TREASURY_LABEL = "خزينة الشركة";
 
+/** عملات الفواتير الشائعة لشركة سعودية تشتري أدوات واشتراكات من الخارج. المبلغ يُحفظ بالريال دائماً. */
+export const CURRENCIES = {
+  SAR: { label: "ريال سعودي", short: "ر.س" },
+  USD: { label: "دولار أمريكي", short: "$" },
+  EUR: { label: "يورو", short: "€" },
+  GBP: { label: "جنيه إسترليني", short: "£" },
+  AED: { label: "درهم إماراتي", short: "د.إ" },
+} as const;
+export type Currency = keyof typeof CURRENCIES;
+export const CURRENCY_KEYS = Object.keys(CURRENCIES) as [Currency, ...Currency[]];
+export const FOREIGN_CURRENCIES = CURRENCY_KEYS.filter((c) => c !== "SAR");
+/** الدولار مربوط بالريال رسمياً عند 3.75. */
+export const DEFAULT_FX: Record<string, number> = { USD: 3.75, EUR: 4.05, GBP: 4.75, AED: 1.02 };
+
 export const EXPENSE_TABS = [
   { href: "/expenses", label: "سجل المصروفات" },
   { href: "/expenses/recurring", label: "التكاليف المتكررة" },
+  { href: "/expenses/import", label: "كشف البنك" },
 ];
 
 export const CONTRIBUTION_KINDS = {

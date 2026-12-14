@@ -1,5 +1,5 @@
 import { boolean, date, index, integer, pgTable, text, uuid } from "drizzle-orm/pg-core";
-import { bytea, createdAt, id, money } from "../../db/columns";
+import { bytea, createdAt, fxRate, id, money } from "../../db/columns";
 import { partners, users } from "../core/schema";
 import { clients } from "../crm/schema";
 import { installments, projects } from "../projects/schema";
@@ -29,7 +29,12 @@ export const expenses = pgTable(
   {
     id: id(),
     date: date({ mode: "string" }).notNull(),
+    /** دائماً بالريال: هو ما تقرؤه التقارير والتسوية والتسعير. */
     amount: money().notNull(),
+    /** عملة الفاتورة الأصلية. غير الريال يحفظ مبلغها وسعر الصرف المستخدم للرجوع إليهما. */
+    currency: text().notNull().default("SAR"),
+    originalAmount: money(),
+    fxRate: fxRate(),
     categoryId: uuid().references(() => expenseCategories.id, { onDelete: "set null" }),
     description: text().notNull(),
     vendor: text().notNull().default(""),

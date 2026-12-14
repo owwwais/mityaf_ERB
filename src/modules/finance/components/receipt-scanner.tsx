@@ -2,7 +2,9 @@
 
 import { useRef, useState } from "react";
 import { Camera, LoaderCircle, Paperclip, Sparkles, X } from "lucide-react";
+import { fillForm } from "@/components/fill-form";
 import { uploadReceipt } from "../actions";
+import { CURRENCY_KEYS } from "../constants";
 
 /** يصغّر الصورة في المتصفح قبل الرفع: أسرع على الجوال وأخف على القاعدة. */
 async function shrink(file: File): Promise<File> {
@@ -18,7 +20,7 @@ async function shrink(file: File): Promise<File> {
   return new File([blob], file.name.replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" });
 }
 
-type Field = "amount" | "date" | "vendor" | "description" | "categoryId";
+type Field = "amount" | "originalAmount" | "currency" | "date" | "vendor" | "description" | "categoryId";
 
 /**
  * زر «صورة الإيصال» داخل نموذج المصروف: يرفع الصورة، ويملأ حقول النموذج نفسه بما قرأه الذكاء الاصطناعي.
@@ -32,15 +34,9 @@ export function ReceiptScanner({ aiEnabled, editing, existingId }: { aiEnabled: 
   const [preview, setPreview] = useState<string | null>(null);
   const [attachmentId, setAttachmentId] = useState("");
 
-  function fill(values: Partial<Record<Field, string | null>>) {
+  async function fill(values: Partial<Record<Field, string | null>>) {
     const form = hidden.current?.form;
-    if (!form) return;
-    for (const [name, value] of Object.entries(values)) {
-      const el = form.elements.namedItem(name) as HTMLInputElement | HTMLSelectElement | null;
-      if (!el || value == null || value === "") continue;
-      if (editing && el.value) continue;
-      el.value = value;
-    }
+    if (form) await fillForm(form, values, { onlyEmpty: editing });
   }
 
   async function onPick(file: File | undefined) {
@@ -61,9 +57,15 @@ export function ReceiptScanner({ aiEnabled, editing, existingId }: { aiEnabled: 
       setAttachmentId(res.attachmentId);
       const x = res.extracted;
       if (x) {
-        const foreign = x.currency && x.currency !== "SAR";
-        fill({
-          amount: foreign || x.amount == null ? null : String(x.amount),
+        const currency = x.currency?.toUpperCase() ?? "SAR";
+        const known = (CURRENCY_KEYS as readonly string[]).includes(currency);
+        const foreign = currency !== "SAR";
+        const amount = x.amount == null ? null : String(x.amount);
+        await fill({
+          // العملة أولاً، فيظهر حقل المبلغ الأصلي ويُحسب الريال بسعر الصرف من الإعدادات.
+          currency: known ? currency : null,
+          amount: foreign ? null : amount,
+          originalAmount: foreign && known ? amount : null,
           date: x.date,
           vendor: x.vendor,
           description: x.description,
@@ -73,7 +75,11 @@ export function ReceiptScanner({ aiEnabled, editing, existingId }: { aiEnabled: 
         setMessage(
           [
             "قُرئ الإيصال وعُبّئت الحقول. راجعها قبل الحفظ.",
-            foreign && x.amount != null ? `المبلغ ${x.amount} ${x.currency}: حوّله إلى الريال وأدخله يدوياً.` : null,
+            foreign && x.amount != null
+              ? known
+                ? `الفاتورة بعملة ${currency}: راجع سعر الصرف، أو اكتب ما خُصم فعلاً بالريال.`
+                : `المبلغ ${x.amount} ${currency}: حوّله إلى الريال وأدخله يدوياً.`
+              : null,
             x.note,
           ]
             .filter(Boolean)

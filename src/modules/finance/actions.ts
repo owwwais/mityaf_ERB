@@ -1,16 +1,17 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, eq, isNull, lt, or } from "drizzle-orm";
+import { and, eq, gte, isNull, lt, lte, or } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { attachments, contributions, expenseCategories, expenses, installments, operatingCosts, payments, projects, transfers } from "@/db/schema";
 import { requireAdmin, requireUser } from "@/lib/auth";
-import { todayISO } from "@/lib/format";
+import { addDays, todayISO } from "@/lib/format";
 import {
   fail,
   formObject,
   invalid,
+  parseNumber,
   zCheckbox,
   zChoice,
   zDate,
@@ -24,16 +25,27 @@ import {
 import { AiError, aiEnabled } from "../ai/client";
 import { extractReceipt } from "../ai/receipt";
 import { actorOf, audit, sar } from "../core/audit";
-import { CONTRIBUTION_KIND_KEYS, CYCLE_KEYS, METHOD_KEYS, PAYMENT_KIND_KEYS } from "./constants";
+import { CONTRIBUTION_KIND_KEYS, CURRENCY_KEYS, CYCLE_KEYS, METHOD_KEYS, PAYMENT_KIND_KEYS } from "./constants";
+import { matchTransactions, type Existing, type Match, type StatementTx } from "./statement";
 
 /** كل الصفحات تعرض أرقاماً مشتقة من الحركات، فنُبطل الكاش كاملاً بعد أي تعديل. */
 const refresh = () => revalidatePath("/", "layout");
 
 // ───────────────────────── المصروفات ─────────────────────────
 
+/** رقم موجب اختياري: الفارغ يصبح null. */
+const zOptionalPositive = (label: string) =>
+  z.preprocess(
+    (v) => (v == null || (typeof v === "string" && v.trim() === "") ? null : parseNumber(v)),
+    z.number({ error: `${label}: أدخل رقماً صحيحاً` }).gt(0, `${label}: يجب أن يكون أكبر من صفر`).nullable(),
+  );
+
 const expenseSchema = z.object({
   date: zDate(),
-  amount: zNumber("المبلغ", { positive: true }),
+  amount: zNumber("المبلغ بالريال", { positive: true }),
+  currency: z.preprocess((v) => (v == null || v === "" ? "SAR" : v), zChoice(CURRENCY_KEYS, "العملة")),
+  originalAmount: zOptionalPositive("المبلغ بالعملة الأصلية"),
+  fxRate: zOptionalPositive("سعر الصرف"),
   description: zRequiredText("الوصف", 200),
   categoryId: zOptionalId,
   vendor: zText(120),
@@ -47,11 +59,20 @@ export async function saveExpense(id: string | null, formData: FormData): Promis
   const user = await requireUser();
   const parsed = expenseSchema.safeParse(formObject(formData));
   if (!parsed.success) return invalid(parsed.error);
+  const data = parsed.data;
+  if (data.currency === "SAR") {
+    data.originalAmount = null;
+    data.fxRate = null;
+  } else if (data.originalAmount == null) {
+    return { ok: false, message: "اكتب المبلغ بعملة الفاتورة.", fieldErrors: { originalAmount: "حقل مطلوب" } };
+  } else if (data.fxRate == null) {
+    data.fxRate = Math.round((data.amount / data.originalAmount) * 1e6) / 1e6;
+  }
   const attachmentId = zOptionalId.safeParse(formData.get("attachmentId")).data ?? null;
   const db = await getDb();
   let expenseId = id;
-  if (id) await db.update(expenses).set(parsed.data).where(eq(expenses.id, id));
-  else [{ id: expenseId }] = await db.insert(expenses).values({ ...parsed.data, createdBy: user.id }).returning({ id: expenses.id });
+  if (id) await db.update(expenses).set(data).where(eq(expenses.id, id));
+  else [{ id: expenseId }] = await db.insert(expenses).values({ ...data, createdBy: user.id }).returning({ id: expenses.id });
   if (attachmentId && expenseId) {
     // يُربط المرفق المرفوع للتو فقط، لا مرفق مصروف آخر.
     await db
@@ -63,8 +84,8 @@ export async function saveExpense(id: string | null, formData: FormData): Promis
     action: id ? "update" : "create",
     entity: "expense",
     entityId: expenseId,
-    summary: `${id ? "عدّل" : "سجّل"} مصروف «${parsed.data.description}»${attachmentId ? " مع إيصاله" : ""}`,
-    amount: parsed.data.amount,
+    summary: `${id ? "عدّل" : "سجّل"} مصروف «${data.description}»${data.currency !== "SAR" ? ` (${data.originalAmount} ${data.currency})` : ""}${attachmentId ? " مع إيصاله" : ""}`,
+    amount: data.amount,
   });
   refresh();
   return { ok: true };
@@ -321,4 +342,105 @@ export async function deleteContribution(id: string): Promise<ActionResult> {
   if (row) await audit(actorOf(user), { action: "delete", entity: "contribution", entityId: id, summary: `حذف مساهمة «${row.title}»`, amount: row.value });
   refresh();
   return { ok: true };
+}
+
+// ───────────────────────── كشف البنك ─────────────────────────
+
+const MAX_STATEMENT_ROWS = 1000;
+
+const txSchema = z.object({
+  line: z.number().int().min(0),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  description: z.string().max(400),
+  amount: z.number().positive().max(100_000_000),
+  direction: z.enum(["out", "in"]),
+});
+
+/** ما سُجّل في النظام حول تواريخ الكشف، بالصيغة التي تطابق بها الحركات. */
+async function existingAround(txs: StatementTx[]): Promise<Existing[]> {
+  if (!txs.length) return [];
+  const dates = txs.map((t) => t.date).sort();
+  const from = addDays(dates[0], -3);
+  const to = addDays(dates.at(-1)!, 3);
+  const db = await getDb();
+  const [ex, pay] = await Promise.all([
+    db
+      .select({ id: expenses.id, date: expenses.date, amount: expenses.amount, label: expenses.description })
+      .from(expenses)
+      .where(and(gte(expenses.date, from), lte(expenses.date, to))),
+    db
+      .select({ id: payments.id, date: payments.date, amount: payments.amount, notes: payments.notes, project: projects.name })
+      .from(payments)
+      .leftJoin(projects, eq(payments.projectId, projects.id))
+      .where(and(gte(payments.date, from), lte(payments.date, to))),
+  ]);
+  return [
+    ...ex.map((e) => ({ ...e, direction: "out" as const })),
+    ...pay.map((p) => ({ id: p.id, date: p.date, amount: p.amount, direction: "in" as const, label: p.project ?? (p.notes || "إيراد عام") })),
+  ];
+}
+
+/** يطابق حركات الكشف بما سُجّل مسبقاً (المبلغ نفسه خلال ثلاثة أيام). */
+export async function matchStatement(input: StatementTx[]): Promise<{ ok: true; matches: (Match & { line: number })[] } | { ok: false; message: string }> {
+  await requireUser();
+  const parsed = z.array(txSchema).max(MAX_STATEMENT_ROWS, `الكشف أطول من ${MAX_STATEMENT_ROWS} حركة؛ قسّمه على فترات.`).safeParse(input);
+  if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "بيانات الكشف غير صالحة." };
+  const matches = matchTransactions(parsed.data, await existingAround(parsed.data));
+  return { ok: true, matches: [...matches].map(([line, m]) => ({ line, ...m })) };
+}
+
+const importSchema = z
+  .array(
+    txSchema.extend({
+      categoryId: zOptionalId,
+      projectId: zOptionalId,
+      method: zChoice(METHOD_KEYS, "طريقة الدفع"),
+      raw: z.string().max(400),
+    }),
+  )
+  .min(1, "اختر حركة واحدة على الأقل.")
+  .max(MAX_STATEMENT_ROWS);
+
+/** يسجّل الحركات المختارة: الخارجة مصروفات من الخزينة، والداخلة إيرادات للخزينة. يتخطى ما طابق سجلاً قائماً. */
+export async function importStatement(input: z.input<typeof importSchema>): Promise<ActionResult> {
+  const user = await requireUser();
+  const parsed = importSchema.safeParse(input);
+  if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "بيانات الكشف غير صالحة.");
+  // إعادة المطابقة على الخادم تمنع التكرار عند الضغط مرتين أو الاستيراد من تبويبين.
+  const already = matchTransactions(parsed.data, await existingAround(parsed.data));
+  const fresh = parsed.data.filter((t) => !already.has(t.line));
+  if (!fresh.length) return fail("كل الحركات المختارة مسجّلة مسبقاً.");
+
+  const out = fresh.filter((t) => t.direction === "out");
+  const incoming = fresh.filter((t) => t.direction === "in");
+  const note = (raw: string) => `من كشف البنك: ${raw}`.slice(0, 1000);
+  const db = await getDb();
+  await db.transaction(async (tx) => {
+    if (out.length) {
+      await tx.insert(expenses).values(
+        out.map((t) => ({
+          date: t.date,
+          amount: t.amount,
+          description: t.description.slice(0, 200) || "مصروف من كشف البنك",
+          categoryId: t.categoryId,
+          projectId: t.projectId,
+          paidBy: null,
+          method: t.method,
+          notes: note(t.raw),
+          createdBy: user.id,
+        })),
+      );
+    }
+    if (incoming.length) {
+      await tx.insert(payments).values(
+        incoming.map((t) => ({ date: t.date, amount: t.amount, projectId: t.projectId, kind: "other", receivedBy: null, method: "transfer", notes: note(t.raw), createdBy: user.id })),
+      );
+    }
+  });
+  const total = out.reduce((s, t) => s + t.amount, 0);
+  const parts = [out.length ? `${out.length} مصروف` : "", incoming.length ? `${incoming.length} دفعة واردة` : ""].filter(Boolean).join(" و");
+  await audit(actorOf(user), { action: "create", entity: "expense", summary: `استورد ${parts} من كشف البنك`, amount: total || null });
+  refresh();
+  const skipped = parsed.data.length - fresh.length;
+  return { ok: true, message: `سُجّل ${parts}.${skipped ? ` وتُخطّيت ${skipped} مسجّلة مسبقاً.` : ""}` };
 }

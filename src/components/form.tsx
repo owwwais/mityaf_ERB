@@ -135,6 +135,11 @@ function FieldShell({
   );
 }
 
+/** خطأ التحقق لحقل بعينه، للحقول المركّبة خارج هذا الملف. */
+export function useFieldError(name: string): string | undefined {
+  return useContext(FormContext).errors[name];
+}
+
 function useInvalid(name: string) {
   const { errors } = useContext(FormContext);
   return errors[name] ? true : undefined;

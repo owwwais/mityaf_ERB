@@ -5,7 +5,7 @@ import { MonthNav, SearchFilter, SelectFilter } from "@/components/filters";
 import { ActionButton, DeleteButton } from "@/components/form";
 import { Modal } from "@/components/modal";
 import { Badge, Card, EmptyState, PageHeader, Stat, Tabs } from "@/components/ui";
-import { currentMonth, dateShort, isMonth, money, monthLabel, pct } from "@/lib/format";
+import { currentMonth, dateShort, isMonth, money, monthLabel, num, pct } from "@/lib/format";
 import { getSettings } from "@/modules/core/queries";
 import { deleteExpense, recordOperatingCost } from "@/modules/finance/actions";
 import { ExpenseForm } from "@/modules/finance/components/forms";
@@ -157,7 +157,14 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
                     <td className="max-md:hidden">{e.categoryName ? <Badge>{e.categoryName}</Badge> : <span className="text-ink-3">—</span>}</td>
                     <td className="text-ink-2 max-md:hidden">{e.projectName ?? <span className="text-ink-3">عام</span>}</td>
                     <td className="whitespace-nowrap text-ink-2 max-md:hidden">{e.paidByName ?? TREASURY_LABEL}</td>
-                    <td className="cell-num font-semibold">{money(e.amount)}</td>
+                    <td className="cell-num font-semibold">
+                      {money(e.amount)}
+                      {e.currency !== "SAR" && e.originalAmount != null && (
+                        <span className="block text-xs font-normal text-ink-3" dir="ltr">
+                          {num(e.originalAmount)} {e.currency}
+                        </span>
+                      )}
+                    </td>
                     <td className="cell-actions">
                       <div className="flex items-center">
                         <Modal trigger={<Pencil size={15} />} triggerClassName="btn btn-ghost btn-icon text-ink-3" triggerLabel="تعديل" title="تعديل مصروف">

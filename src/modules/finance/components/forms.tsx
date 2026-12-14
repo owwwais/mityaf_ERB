@@ -1,3 +1,5 @@
+import { CurrencyAmount } from "./currency-amount";
+import { QuickEntry } from "./quick-entry";
 import { ReceiptScanner } from "./receipt-scanner";
 import { ActionForm, CheckboxField, DateField, NumberField, SelectField, TextAreaField, TextField, type Option } from "@/components/form";
 import { saveContribution, saveExpense, saveOperatingCost, savePayment, saveTransfer } from "../actions";
@@ -15,12 +17,17 @@ export type FormLookups = {
   today: string;
   /** قراءة الإيصالات بالذكاء الاصطناعي مفعّلة على الخادم. */
   aiEnabled: boolean;
+  /** أسعار الصرف الافتراضية من الإعدادات. */
+  fxRates: Record<string, number>;
 };
 
 type ExpenseValues = {
   id: string;
   date: string;
   amount: number;
+  currency?: string;
+  originalAmount?: number | null;
+  fxRate?: number | null;
   description: string;
   categoryId: string | null;
   vendor: string;
@@ -34,10 +41,17 @@ type ExpenseValues = {
 export function ExpenseForm({ expense, lookups, projectId }: { expense?: ExpenseValues; lookups: FormLookups; projectId?: string }) {
   return (
     <ActionForm action={saveExpense.bind(null, expense?.id ?? null)} submitLabel={expense ? "حفظ التعديل" : "تسجيل المصروف"} className="grid gap-4 sm:grid-cols-2">
+      {!expense && (
+        <div className="sm:col-span-2">
+          <QuickEntry
+            context={{ today: lookups.today, categories: lookups.categories, partners: lookups.partners, projects: lookups.projects, myPartnerId: lookups.myPartnerId }}
+          />
+        </div>
+      )}
       <div className="sm:col-span-2">
         <ReceiptScanner aiEnabled={lookups.aiEnabled} editing={!!expense} existingId={expense?.attachmentId} />
       </div>
-      <NumberField label="المبلغ" name="amount" suffix="ر.س" defaultValue={expense?.amount} autoFocus={!expense} required />
+      <CurrencyAmount rates={lookups.fxRates} defaults={expense} />
       <DateField label="التاريخ" name="date" defaultValue={expense?.date ?? lookups.today} max={lookups.today} required />
       <TextField label="الوصف" name="description" defaultValue={expense?.description} placeholder="مثال: تجديد الاستضافة" className="sm:col-span-2" required />
       <SelectField label="الفئة" name="categoryId" options={lookups.categories} placeholder="بلا فئة" defaultValue={expense?.categoryId ?? ""} />

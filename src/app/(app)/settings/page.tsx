@@ -19,6 +19,7 @@ import {
   saveUser,
 } from "@/modules/core/actions";
 import { getSettings, listPartners, listUsers, partnerOptions } from "@/modules/core/queries";
+import { CURRENCIES, DEFAULT_FX, FOREIGN_CURRENCIES } from "@/modules/finance/constants";
 import { listCategories } from "@/modules/finance/queries";
 import { SERVICE_KINDS } from "@/modules/pricing/model";
 import { listServices } from "@/modules/pricing/queries";
@@ -82,6 +83,7 @@ export default async function SettingsPage() {
   const isAdmin = me.role === "admin";
   const partnerById = new Map(partners.map((p) => [p.id, p.name]));
   const individualCompany = 100 - settings.finderPct - settings.executorPct;
+  const fx = { ...DEFAULT_FX, ...settings.fxRates };
 
   const userForm = (user?: (typeof users)[number]) => (
     <ActionForm action={saveUser.bind(null, user?.id ?? null)} className="grid gap-4 sm:grid-cols-2">
@@ -147,6 +149,34 @@ export default async function SettingsPage() {
             المشروع المشترك: {pct(settings.treasuryPct)} للخزينة والباقي بحصص الشركاء. المشروع الفردي: {pct(settings.finderPct)} للجالب، {pct(settings.executorPct)} للمنفّذ،
             و{pct(individualCompany)} للشركة.
           </p>
+        </Card>
+
+        <Card title="أسعار الصرف" description="ريالات لكل وحدة؛ تُقترح عند تسجيل مصروف بعملة أخرى">
+          <ActionForm action={saveSettings.bind(null, "currency")} className="grid grid-cols-2 gap-4">
+            {FOREIGN_CURRENCIES.map((c) => (
+              <NumberField
+                key={c}
+                label={CURRENCIES[c].label}
+                name={`fx${c}`}
+                suffix="ر.س"
+                defaultValue={fx[c]}
+                hint={c === "USD" ? "مربوط رسمياً عند 3.75" : undefined}
+              />
+            ))}
+          </ActionForm>
+          <p className="mt-4 text-[13px] leading-relaxed text-ink-3">المصروف يُحفظ بالريال دائماً، مع مبلغه الأصلي وسعر الصرف الذي استُخدم يومها.</p>
+        </Card>
+
+        <Card title="تسجيل سريع من الجوال" description="أضف النظام إلى الشاشة الرئيسية">
+          <ul className="space-y-2.5 text-sm leading-relaxed text-ink-2">
+            <li>
+              <span className="font-semibold text-ink">آيفون:</span> افتح النظام في سفاري ← زر المشاركة ← «إضافة إلى الشاشة الرئيسية».
+            </li>
+            <li>
+              <span className="font-semibold text-ink">أندرويد:</span> افتحه في كروم ← القائمة ⋮ ← «تثبيت التطبيق».
+            </li>
+            <li>اضغط مطولاً على الأيقونة لتصل مباشرة إلى «مصروف جديد»، أو استخدم زر + أسفل الشاشة من أي صفحة.</li>
+          </ul>
         </Card>
 
         <Card className="lg:col-span-2" title="التسعير والسعة" description="مدخلات محرك التسعير">

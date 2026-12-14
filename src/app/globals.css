@@ -366,7 +366,18 @@ dialog.modal::backdrop {
   backdrop-filter: blur(2px);
 }
 
-/* الإشعارات العابرة: في الطبقة العليا أسفل الشاشة، فوق شريط الجوال السفلي. */
+/* زر الإضافة السريعة على الجوال */
+.fab {
+  @apply fixed end-5 z-30 flex size-14 cursor-pointer items-center justify-center rounded-lg bg-primary text-primary-fg shadow-pop transition-transform active:scale-95;
+  bottom: max(1.25rem, calc(env(safe-area-inset-bottom) + 0.75rem));
+}
+@media (min-width: 1024px) {
+  .fab {
+    display: none;
+  }
+}
+
+/* الإشعارات العابرة: في الطبقة العليا أسفل الشاشة، وعلى الجوال فوق زر الإضافة. */
 .toast-region {
   position: fixed;
   inset: auto 0 max(1rem, env(safe-area-inset-bottom)) 0;
@@ -380,6 +391,11 @@ dialog.modal::backdrop {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
+}
+@media (max-width: 1023px) {
+  .toast-region {
+    bottom: calc(max(1.25rem, env(safe-area-inset-bottom)) + 4.25rem);
+  }
 }
 .toast-region:not(:popover-open):empty {
   display: none;
