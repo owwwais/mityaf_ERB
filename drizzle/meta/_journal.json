@@ -64,6 +64,13 @@
       "when": 1797267271303,
       "tag": "0008_expense_currency",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797281048045,
+      "tag": "0009_crm_support",
+      "breakpoints": true
     }
   ]
 }

@@ -1,6 +1,7 @@
 import { asc, eq } from "drizzle-orm";
 import type { DB } from "@/db";
 import {
+  clientActivities,
   clients,
   contributions,
   expenseCategories,
@@ -14,6 +15,7 @@ import {
   services,
   settings,
   subscriptions,
+  tickets,
   timeLogs,
   weeklyReviews,
 } from "@/db/schema";
@@ -77,6 +79,7 @@ export async function seedDemo(db: DB): Promise<void> {
         sector: "تجزئة",
         source: "content",
         stage: "proposal",
+        ownerId: biz.id,
         expectedValue: 8000,
         interest: "نظام ولاء ونقاط بيع",
         need: "برنامج ولاء بسيط لثلاثة فروع بلا تكلفة الأنظمة الكبيرة.",
@@ -89,12 +92,13 @@ export async function seedDemo(db: DB): Promise<void> {
         sector: "مطاعم ومقاهٍ",
         source: "event",
         stage: "meeting",
+        ownerId: biz.id,
         expectedValue: 2500,
         interest: "تطبيق طلبات",
         nextStep: "تحديد موعد عرض تجريبي",
         followUpDate: addDays(today, -2),
       },
-      { name: "شركة مسار اللوجستية", sector: "نقل", source: "other", stage: "new", interest: "لوحة معلومات تشغيلية" },
+      { name: "شركة مسار اللوجستية", sector: "نقل", source: "website", stage: "new", ownerId: tech.id, interest: "لوحة معلومات تشغيلية" },
     ])
     .returning();
   const client = (name: string) => clientRows.find((c) => c.name === name)!.id;
@@ -395,6 +399,56 @@ export async function seedDemo(db: DB): Promise<void> {
       { text: "عرض تجريبي لمقهى ركن", ownerId: biz.id, done: false },
     ],
   });
+
+  // ── سجل التواصل مع العملاء ──
+  await db.insert(clientActivities).values([
+    { clientId: client("متجر زاد للمواد الغذائية"), kind: "meeting", date: addDays(today, -12), summary: "اجتماع تعرّف في الفرع الرئيسي: ثلاثة فروع، والولاء حالياً بطاقات ورقية." },
+    { clientId: client("متجر زاد للمواد الغذائية"), kind: "whatsapp", date: addDays(today, -4), summary: "أُرسل العرض. طلب المالك مهلة أسبوع للمراجعة مع شريكه." },
+    { clientId: client("مقهى ركن"), kind: "call", date: addDays(today, -9), summary: "مكالمة بعد الفعالية: مهتمون بالطلب المسبق من الجوال قبل رمضان." },
+    { clientId: client("مؤسسة الواحة العقارية"), kind: "note", date: addDays(today, -20), summary: "طلبوا تقريراً شهرياً بنسب الإشغال ضمن المرحلة الثانية." },
+  ]);
+
+  // ── طلبات الدعم ──
+  const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000);
+  await db.insert(tickets).values([
+    {
+      title: "لا تصل رسائل التذكير لبعض المرضى",
+      details: "المواعيد بعد الساعة 9 مساءً لا تُرسل لها رسائل.",
+      clientId: client("عيادات لمسة"),
+      projectId: pCare.id,
+      priority: "high",
+      status: "in_progress",
+      channel: "whatsapp",
+      assigneeId: tech.id,
+      openedAt: hoursAgo(20),
+      firstResponseAt: hoursAgo(19),
+    },
+    {
+      title: "إضافة مستخدم جديد لمحاسب المؤسسة",
+      clientId: client("مؤسسة الواحة العقارية"),
+      projectId: pUnits.id,
+      priority: "normal",
+      status: "waiting",
+      channel: "email",
+      assigneeId: tech.id,
+      openedAt: hoursAgo(30),
+      firstResponseAt: hoursAgo(28),
+      waitingSince: hoursAgo(26),
+    },
+    {
+      title: "تعديل رقم الجوال في تذييل الموقع",
+      clientId: client("مكتب أفق للاستشارات"),
+      projectId: pSite.id,
+      priority: "low",
+      status: "resolved",
+      channel: "whatsapp",
+      assigneeId: biz.id,
+      openedAt: hoursAgo(24 * 9),
+      firstResponseAt: hoursAgo(24 * 9 - 1),
+      resolvedAt: hoursAgo(24 * 8),
+      resolution: "عُدّل الرقم ونُشر.",
+    },
+  ]);
 
   // ── مساهمات المؤسسين (أمثلة) ──
   await db.insert(contributions).values([

@@ -62,6 +62,11 @@ const ARABIC_SPLIT = `كشف حساب جاري
 `;
 
 describe("detectColumns + toTransactions", () => {
+  it("reads Notion-style month-first dates", () => {
+    expect(parseStatementDate("December 14, 2026")).toBe("2026-12-14");
+    expect(parseStatementDate("Mar 3, 2026 4:15 PM")).toBe("2026-03-03");
+  });
+
   it("finds the header row under bank preamble and reads debit/credit columns", () => {
     const rows = parseCsv(ARABIC_SPLIT);
     const map = detectColumns(rows)!;

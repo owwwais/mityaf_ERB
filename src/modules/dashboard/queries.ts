@@ -7,6 +7,7 @@ import { addDays, currentMonth, days, lastMonths, monthRange, todayISO, weekStar
 import { getSettings, listPartners } from "../core/queries";
 import { stageMeta } from "../crm/constants";
 import { listClients } from "../crm/queries";
+import { listTickets } from "../support/queries";
 import {
   expensesByCategory,
   getSettlement,
@@ -39,7 +40,7 @@ export async function getDashboard() {
   const week = weekStart(today);
   const ninetyDaysAgo = addDays(today, -90);
 
-  const [settings, partners, series, categories, projects, clients, quotes, { settlement }, costs, recorded, concentration, recentExpenses, recentPayments, [weekHours], schedules, thisWeekReview, subs] =
+  const [settings, partners, series, categories, projects, clients, quotes, { settlement }, costs, recorded, concentration, recentExpenses, recentPayments, [weekHours], schedules, thisWeekReview, subs, support] =
     await Promise.all([
       getSettings(),
       listPartners(),
@@ -58,6 +59,7 @@ export async function getDashboard() {
       scheduleOverview(),
       getReview(week),
       subscriptionSummary(),
+      listTickets(),
     ]);
 
   const current = series[series.length - 1];
@@ -180,9 +182,23 @@ export async function getDashboard() {
     alerts.push({ level: "info", title: `تسوية معلّقة بين الشركاء والخزينة: ${fmt(total)} ${settings.currency}`, href: "/partners" });
   }
 
+  const breached = support.tickets.filter((t) => t.sla.state === "breached");
+  if (breached.length) {
+    alerts.push({ level: "danger", title: `${breached.length} طلب دعم تجاوز مهلته`, detail: breached.map((t) => `${t.title}${t.clientName ? ` (${t.clientName})` : ""}`).slice(0, 3).join("، "), href: "/support" });
+  }
+  const atRisk = support.tickets.filter((t) => t.sla.state === "at_risk");
+  if (atRisk.length) {
+    alerts.push({ level: "warning", title: `${atRisk.length} طلب دعم يقترب من نهاية مهلته`, detail: atRisk.map((t) => t.title).slice(0, 3).join("، "), href: "/support" });
+  }
+
   const followUps = clients.filter((c) => stageMeta(c.stage).open && c.followUpDate && c.followUpDate <= today);
   if (followUps.length) {
-    alerts.push({ level: "info", title: `${followUps.length} متابعة عميل حان موعدها`, detail: followUps.map((c) => c.name).slice(0, 3).join("، "), href: "/clients" });
+    alerts.push({
+      level: "info",
+      title: `${followUps.length} متابعة عميل حان موعدها`,
+      detail: followUps.map((c) => c.name).slice(0, 3).join("، "),
+      href: followUps.length === 1 ? `/clients/${followUps[0].id}` : "/clients?view=board",
+    });
   }
 
   const expired = quotes.filter((q) => q.status === "sent" && q.validUntil && q.validUntil < today);

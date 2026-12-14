@@ -6,6 +6,7 @@ import {
   HandCoins,
   History,
   LayoutDashboard,
+  LifeBuoy,
   Receipt,
   Repeat2,
   Scale,
@@ -48,6 +49,7 @@ export const MODULES: ModuleDef[] = [
   { id: "pricing", label: "التسعير", href: "/pricing", icon: Calculator, group: "work" },
   { id: "projects", label: "المشاريع", href: "/projects", icon: FolderKanban, group: "work" },
   { id: "clients", label: "العملاء", href: "/clients", icon: Users, group: "work" },
+  { id: "support", label: "الدعم", href: "/support", icon: LifeBuoy, group: "work" },
 
   { id: "activity", label: "سجل النشاط", href: "/activity", icon: History, group: "system" },
   { id: "settings", label: "الإعدادات", href: "/settings", icon: Settings, group: "system" },

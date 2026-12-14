@@ -21,9 +21,27 @@ export const SOURCES = {
   content: "محتوى",
   ad: "إعلان",
   event: "فعالية",
+  website: "نموذج الموقع",
   other: "أخرى",
 } as const;
 export type Source = keyof typeof SOURCES;
 export const SOURCE_KEYS = Object.keys(SOURCES) as [Source, ...Source[]];
 
 export const stageMeta = (stage: string) => STAGES[stage as Stage] ?? STAGES.new;
+
+/** أنواع التواصل في الخط الزمني للعميل. */
+export const ACTIVITY_KINDS = {
+  call: "اتصال",
+  whatsapp: "واتساب",
+  meeting: "اجتماع",
+  email: "بريد",
+  note: "ملاحظة",
+} as const;
+export type ActivityKind = keyof typeof ACTIVITY_KINDS;
+export const ACTIVITY_KIND_KEYS = Object.keys(ACTIVITY_KINDS) as [ActivityKind, ...ActivityKind[]];
+
+export const CLIENT_TABS = [
+  { href: "/clients", label: "القائمة" },
+  { href: "/clients?view=board", label: "مسار المبيعات" },
+  { href: "/clients/import", label: "استيراد من Notion" },
+];

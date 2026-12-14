@@ -5,21 +5,13 @@ import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { CircleCheck, FileUp, LoaderCircle } from "lucide-react";
 import { useResultFeedback, type Option } from "@/components/form";
 import { Badge, cx } from "@/components/ui";
+import { decodeText } from "@/lib/decode";
 import { dateShort, money } from "@/lib/format";
 import { importStatement, matchStatement } from "../actions";
 import { parseQuickExpense } from "../quick-parse";
 import { cleanBankDescription, detectColumns, guessMethod, parseCsv, toTransactions, type ColumnMap, type Match } from "../statement";
 
 type Choice = { checked: boolean; categoryId: string; projectId: string };
-
-/** ملفات البنوك السعودية تأتي UTF-8 أو Windows-1256 (عربي قديم). */
-function decode(buffer: ArrayBuffer): string {
-  try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(buffer);
-  } catch {
-    return new TextDecoder("windows-1256").decode(buffer);
-  }
-}
 
 const colLabel = (rows: string[][], map: ColumnMap | null, i: number) => {
   const header = map && map.headerRow >= 0 ? rows[map.headerRow]?.[i] : "";
@@ -70,7 +62,7 @@ export function StatementImport({ categories, projects, today }: { categories: O
     setError(null);
     setMatches(null);
     if (file.size > 3 * 1024 * 1024) return setError("الملف أكبر من 3 ميجابايت؛ صدّر فترة أقصر.");
-    const parsed = parseCsv(decode(await file.arrayBuffer()));
+    const parsed = parseCsv(decodeText(await file.arrayBuffer()));
     const detected = detectColumns(parsed);
     setFileName(file.name);
     setRows(parsed);

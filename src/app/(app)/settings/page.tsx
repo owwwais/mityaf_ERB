@@ -24,6 +24,8 @@ import { CURRENCIES, DEFAULT_FX, FOREIGN_CURRENCIES } from "@/modules/finance/co
 import { listCategories } from "@/modules/finance/queries";
 import { SERVICE_KINDS } from "@/modules/pricing/model";
 import { listServices } from "@/modules/pricing/queries";
+import { DEFAULT_SLA_HOURS } from "@/modules/support/sla";
+import { publicBaseUrl } from "@/lib/url";
 
 export const metadata: Metadata = { title: "الإعدادات" };
 
@@ -98,6 +100,9 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const partnerById = new Map(partners.map((p) => [p.id, p.name]));
   const individualCompany = 100 - settings.finderPct - settings.executorPct;
   const fx = { ...DEFAULT_FX, ...settings.fxRates };
+  const sla = { ...DEFAULT_SLA_HOURS, ...settings.slaHours };
+  const leadsEnabled = (process.env.LEADS_WEBHOOK_SECRET?.trim().length ?? 0) >= 16;
+  const baseUrl = await publicBaseUrl();
 
   const userForm = (user?: (typeof users)[number]) => (
     <ActionForm action={saveUser.bind(null, user?.id ?? null)} className="grid gap-4 sm:grid-cols-2">
@@ -164,6 +169,51 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               <p className="mt-4 text-[13px] leading-relaxed text-ink-3">
                 المشروع المشترك: {pct(settings.treasuryPct)} للخزينة والباقي بحصص الشركاء. المشروع الفردي: {pct(settings.finderPct)} للجالب، {pct(settings.executorPct)} للمنفّذ،
                 و{pct(individualCompany)} للشركة.
+              </p>
+            </Card>
+          </>
+        )}
+        {tab === "company" && (
+          <>
+            <Card title="مهل الدعم" description="ساعات حل طلب الدعم حسب أولويته">
+              <div id="sla" className="scroll-mt-24" />
+              <ActionForm action={saveSettings.bind(null, "support")} className="grid grid-cols-2 gap-4">
+                <NumberField label="عاجل" name="slaUrgent" suffix="س" defaultValue={sla.urgent} />
+                <NumberField label="مرتفع" name="slaHigh" suffix="س" defaultValue={sla.high} />
+                <NumberField label="عادي" name="slaNormal" suffix="س" defaultValue={sla.normal} />
+                <NumberField label="منخفض" name="slaLow" suffix="س" defaultValue={sla.low} />
+              </ActionForm>
+              <p className="mt-4 text-[13px] leading-relaxed text-ink-3">ساعات متصلة من فتح الطلب، وتتوقف ما دام الطلب «بانتظار العميل». 72 ساعة = 3 أيام.</p>
+            </Card>
+
+            <Card title="العملاء من نموذج الموقع" description="كل طلب يُرسل من الموقع يصبح عميلاً محتملاً هنا">
+              {leadsEnabled ? (
+                <Alert level="success">الاستقبال مفعّل.</Alert>
+              ) : (
+                <Alert level="info">غير مفعّل. أضف المتغير LEADS_WEBHOOK_SECRET (16 حرفاً على الأقل، عشوائي) في إعدادات الاستضافة ثم أعد النشر.</Alert>
+              )}
+              <dl className="mt-4 space-y-3 text-[13px] leading-relaxed">
+                <div>
+                  <dt className="font-semibold text-ink">العنوان</dt>
+                  <dd className="mt-1 rounded-sm bg-surface-2 px-2.5 py-1.5 font-mono text-xs break-all text-ink-2" dir="ltr">
+                    POST {baseUrl}/api/leads
+                  </dd>
+                </div>
+                <div>
+                  <dt className="font-semibold text-ink">التحقق</dt>
+                  <dd className="text-ink-2">
+                    ترويسة <code dir="ltr">Authorization: Bearer &lt;السر&gt;</code>، أو <code dir="ltr">?key=&lt;السر&gt;</code> للأدوات التي لا تضبط ترويسات.
+                  </dd>
+                </div>
+                <div>
+                  <dt className="font-semibold text-ink">الحقول</dt>
+                  <dd className="text-ink-2">
+                    JSON أو نموذج: <code dir="ltr">company, name, phone, email, service, message</code> أو أسماؤها العربية. بريد أو جوال مسجّل مسبقاً يُضاف للخط الزمني للعميل بدل تكراره.
+                  </dd>
+                </div>
+              </dl>
+              <p className="mt-3 text-xs leading-relaxed text-ink-3">
+                يُرسل من خادم الموقع أو من أداة أتمتة (Make, Zapier, n8n)، لا من كود المتصفح، حتى لا ينكشف السر. إن كانت حماية النشر في Vercel مفعّلة فالعنوان يحتاج نطاقاً خاصاً.
               </p>
             </Card>
           </>
@@ -400,7 +450,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             {isAdmin && (
               <Card className="border-danger/30 lg:col-span-2" title="تصفير البيانات" description="لحذف البيانات التجريبية والبدء ببيانات حقيقية">
                 <p className="mb-4 text-sm leading-relaxed text-ink-2">
-                  يحذف نهائياً كل الحركات والسجلات: المصروفات، الإيرادات، الاشتراكات، التحويلات، المشاريع وأقساطها وساعاتها، عروض الأسعار، العملاء، التكاليف المتكررة، محاضر الاجتماعات، ومساهمات المؤسسين. تبقى الإعدادات والشركاء
+                  يحذف نهائياً كل الحركات والسجلات: المصروفات، الإيرادات، الاشتراكات، التحويلات، المشاريع وأقساطها وساعاتها، عروض الأسعار، العملاء وسجل التواصل معهم، طلبات الدعم، التكاليف المتكررة، محاضر الاجتماعات، ومساهمات المؤسسين. تبقى الإعدادات والشركاء
                   والمستخدمون والفئات والكتالوج. <strong>لا يمكن التراجع.</strong>
                 </p>
                 <ActionForm action={resetOperationalData} submitLabel="حذف كل الحركات" className="max-w-xs">

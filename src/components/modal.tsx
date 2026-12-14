@@ -64,9 +64,10 @@ export function Modal({
     if (!open || !ref.current || ref.current.open) return;
     ref.current.showModal();
     // showModal يضع التركيز على زر الإغلاق؛ الأنفع أول حقل في النموذج (أو المعلَّم data-autofocus).
-    const field = ref.current.querySelector<HTMLElement>(
-      "[data-autofocus], input:not([type=hidden]):not([type=file]):not([type=checkbox]):not([tabindex='-1']), select, textarea",
-    );
+    // استعلامان منفصلان: المحدِّد المركّب يُرجع أول عنصر في ترتيب الصفحة، فيسبق حقلٌ قبله المعلَّمَ.
+    const field =
+      ref.current.querySelector<HTMLElement>("[data-autofocus]") ??
+      ref.current.querySelector<HTMLElement>("input:not([type=hidden]):not([type=file]):not([type=checkbox]):not([tabindex='-1']), select, textarea");
     field?.focus();
   }, [open]);
 

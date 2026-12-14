@@ -68,7 +68,13 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
         description={
           <span className="flex flex-wrap items-center gap-2">
             <Badge tone={meta.tone}>{meta.label}</Badge>
-            <span>{project.clientName ?? "بلا عميل"}</span>
+            {project.clientId ? (
+              <Link href={`/clients/${project.clientId}`} className="hover:underline">
+                {project.clientName}
+              </Link>
+            ) : (
+              <span>بلا عميل</span>
+            )}
             <span className="text-ink-3">· {project.type === "joint" ? "مشترك" : "فردي"} · {BILLING[project.billing]}</span>
             {project.dueDate && <span className="text-ink-3">· التسليم {date(project.dueDate)}</span>}
             {project.quoteId && (

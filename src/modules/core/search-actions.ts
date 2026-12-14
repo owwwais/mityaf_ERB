@@ -60,7 +60,7 @@ export async function searchEverything(query: string): Promise<SearchHit[]> {
       group: "clients" as const,
       title: c.name,
       meta: [stageMeta(c.stage).label, c.contactName, c.sector].filter(Boolean).join(" · "),
-      href: `/clients#client-${c.id}`,
+      href: `/clients/${c.id}`,
     })),
     ...ps.map((p) => ({ id: p.id, group: "projects" as const, title: p.name, meta: p.clientName ?? "بلا عميل", href: `/projects/${p.id}` })),
     ...qs.map((x) => ({

@@ -7,6 +7,7 @@ import { z } from "zod";
 import { getDb } from "@/db";
 import {
   activityLog,
+  clientActivities,
   clients,
   contributions,
   expenseCategories,
@@ -20,6 +21,7 @@ import {
   services,
   settings,
   subscriptions,
+  tickets,
   timeLogs,
   transfers,
   users,
@@ -153,6 +155,12 @@ const settingsSchemas = {
     fxGBP: zNumber("سعر الجنيه", { positive: true }),
     fxAED: zNumber("سعر الدرهم", { positive: true }),
   }),
+  support: z.object({
+    slaUrgent: zNumber("مهلة العاجل", { positive: true, max: 2000 }),
+    slaHigh: zNumber("مهلة المرتفع", { positive: true, max: 2000 }),
+    slaNormal: zNumber("مهلة العادي", { positive: true, max: 2000 }),
+    slaLow: zNumber("مهلة المنخفض", { positive: true, max: 2000 }),
+  }),
   distribution: z
     .object({
       treasuryPct: zPct("نسبة الخزينة"),
@@ -162,7 +170,7 @@ const settingsSchemas = {
     .refine((v) => v.finderPct + v.executorPct <= 100, { message: "مجموع نسبتي الجالب والمنفّذ يتجاوز 100٪", path: ["executorPct"] }),
 };
 
-const SETTINGS_SECTION_LABEL: Record<string, string> = { company: "الشركة", pricing: "التسعير", distribution: "توزيع الأرباح", currency: "أسعار الصرف" };
+const SETTINGS_SECTION_LABEL: Record<string, string> = { company: "الشركة", pricing: "التسعير", distribution: "توزيع الأرباح", currency: "أسعار الصرف", support: "مهل الدعم" };
 
 export async function saveSettings(section: keyof typeof settingsSchemas, formData: FormData): Promise<ActionResult> {
   const admin = await requireAdmin();
@@ -173,6 +181,10 @@ export async function saveSettings(section: keyof typeof settingsSchemas, formDa
   if (section === "currency") {
     const v = parsed.data as z.infer<typeof settingsSchemas.currency>;
     values = { fxRates: { USD: v.fxUSD, EUR: v.fxEUR, GBP: v.fxGBP, AED: v.fxAED } };
+  }
+  if (section === "support") {
+    const v = parsed.data as z.infer<typeof settingsSchemas.support>;
+    values = { slaHours: { urgent: v.slaUrgent, high: v.slaHigh, normal: v.slaNormal, low: v.slaLow } };
   }
   if ("workingWeeks" in values) values.workingWeeks = Math.round(values.workingWeeks as number);
   if ("quoteValidityDays" in values) values.quoteValidityDays = Math.round(values.quoteValidityDays as number);
@@ -361,6 +373,8 @@ export async function resetOperationalData(formData: FormData): Promise<ActionRe
   }
   const db = await getDb();
   await db.transaction(async (tx) => {
+    await tx.delete(tickets);
+    await tx.delete(clientActivities);
     await tx.delete(timeLogs);
     await tx.delete(transfers);
     await tx.delete(expenses);

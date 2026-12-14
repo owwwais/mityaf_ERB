@@ -7,3 +7,4 @@ export * from "../modules/projects/schema";
 export * from "../modules/finance/schema";
 export * from "../modules/meetings/schema";
 export * from "../modules/subscriptions/schema";
+export * from "../modules/support/schema";

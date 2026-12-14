@@ -2,7 +2,7 @@
 // منطق صافٍ بلا قاعدة بيانات، يعمل في المتصفح والخادم ومغطّى بالاختبارات.
 
 import { toLatinDigits } from "../../lib/validation";
-import { normalizeArabic } from "./quick-parse";
+import { normalizeArabic } from "../../lib/arabic";
 
 export type Direction = "out" | "in";
 export type StatementTx = { line: number; date: string; description: string; amount: number; direction: Direction };
@@ -82,6 +82,9 @@ export function parseStatementDate(raw: string): string | null {
   }
   m = s.match(/^(\d{1,2})[- ]([a-z]{3})[a-z]*[- ,]+(\d{2,4})$/i);
   if (m && MONTHS[m[2].toLowerCase()]) return isoDate(+m[3], MONTHS[m[2].toLowerCase()], +m[1]);
+  // «December 14, 2026» كما يصدّرها Notion.
+  m = s.match(/^([a-z]{3})[a-z]*\.? (\d{1,2}),? (\d{4})$/i);
+  if (m && MONTHS[m[1].toLowerCase()]) return isoDate(+m[3], MONTHS[m[1].toLowerCase()], +m[2]);
   return null;
 }
 

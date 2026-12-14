@@ -1,5 +1,7 @@
-import { date, pgTable, text } from "drizzle-orm/pg-core";
+import { date, index, pgTable, text, uuid } from "drizzle-orm/pg-core";
 import { createdAt, id, money } from "../../db/columns";
+import { partners, users } from "../core/schema";
+import type { ActivityKind } from "./constants";
 
 export const clients = pgTable("clients", {
   id: id(),
@@ -16,7 +18,26 @@ export const clients = pgTable("clients", {
   nextStep: text().notNull().default(""),
   followUpDate: date({ mode: "string" }),
   notes: text().notNull().default(""),
+  /** الشريك المسؤول عن متابعة العميل («المسؤول» في Notion). */
+  ownerId: uuid().references(() => partners.id, { onDelete: "set null" }),
   createdAt: createdAt(),
 });
 
 export type Client = typeof clients.$inferSelect;
+
+/** سجل التواصل مع العميل: اتصال، واتساب، اجتماع، بريد، ملاحظة. يظهر في خطه الزمني. */
+export const clientActivities = pgTable(
+  "client_activities",
+  {
+    id: id(),
+    clientId: uuid()
+      .notNull()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    kind: text().$type<ActivityKind>().notNull().default("note"),
+    date: date({ mode: "string" }).notNull(),
+    summary: text().notNull(),
+    userId: uuid().references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("client_activities_client_idx").on(t.clientId, t.date)],
+);
