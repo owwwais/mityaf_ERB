@@ -32,6 +32,7 @@ export function ActionForm({
   className,
   onSuccess,
   keepOpen,
+  keepValues,
   secondary,
   successMessage,
 }: {
@@ -42,6 +43,8 @@ export function ActionForm({
   onSuccess?: (result: Extract<ActionResult, { ok: true }>) => void;
   /** لا تغلق النافذة بعد الحفظ (للإدخال المتتابع). */
   keepOpen?: boolean;
+  /** أبقِ ما كُتب بعد الحفظ بدل تفريغ النموذج (للنماذج التي تعدّل سجلاً قائماً في الصفحة). */
+  keepValues?: boolean;
   secondary?: ReactNode;
   successMessage?: string;
 }) {
@@ -59,7 +62,7 @@ export function ActionForm({
       if (res.ok) {
         onSuccess?.(res);
         if (closeModal && !keepOpen) closeModal();
-        else formRef.current?.reset();
+        else if (!keepValues) formRef.current?.reset();
       }
     });
   }

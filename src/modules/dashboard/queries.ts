@@ -20,6 +20,7 @@ import {
 import { assessWorkload } from "../pricing/engine";
 import { costModelFrom } from "../pricing/model";
 import { listQuotes } from "../pricing/queries";
+import { getReview } from "../meetings/queries";
 import { listProjects, scheduleOverview } from "../projects/queries";
 
 /** أهداف لوحة المؤشرات الأسبوعية كما في خطة الـ90 يوماً. */
@@ -37,7 +38,7 @@ export async function getDashboard() {
   const week = weekStart(today);
   const ninetyDaysAgo = addDays(today, -90);
 
-  const [settings, partners, series, categories, projects, clients, quotes, { settlement }, costs, recorded, concentration, recentExpenses, recentPayments, [weekHours], schedules] =
+  const [settings, partners, series, categories, projects, clients, quotes, { settlement }, costs, recorded, concentration, recentExpenses, recentPayments, [weekHours], schedules, thisWeekReview] =
     await Promise.all([
       getSettings(),
       listPartners(),
@@ -54,6 +55,7 @@ export async function getDashboard() {
       listPayments({}, 6),
       db.select({ total: sumOf(timeLogs.hours) }).from(timeLogs).where(gte(timeLogs.date, week)),
       scheduleOverview(),
+      getReview(week),
     ]);
 
   const current = series[series.length - 1];
@@ -168,6 +170,10 @@ export async function getDashboard() {
   const pendingCosts = costs.filter((c) => c.active && c.cycle === "monthly" && !recorded.has(c.id));
   if (pendingCosts.length) {
     alerts.push({ level: "info", title: `${pendingCosts.length} بند متكرر لم يُسجَّل هذا الشهر`, href: "/expenses" });
+  }
+
+  if (!thisWeekReview) {
+    alerts.push({ level: "info", title: "لم يُكتب محضر الاجتماع الأسبوعي لهذا الأسبوع", href: "/meetings" });
   }
 
   if (annualOperatingCost === 0) {

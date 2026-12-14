@@ -15,6 +15,13 @@
       "when": 1797262917196,
       "tag": "0001_payment_schedule",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797263222083,
+      "tag": "0002_weekly_reviews",
+      "breakpoints": true
     }
   ]
 }

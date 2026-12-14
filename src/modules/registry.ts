@@ -1,6 +1,7 @@
 import {
   BarChart3,
   Calculator,
+  CalendarCheck,
   FolderKanban,
   HandCoins,
   LayoutDashboard,
@@ -34,6 +35,7 @@ export const GROUP_LABELS: Record<ModuleGroup, string | null> = {
 
 export const MODULES: ModuleDef[] = [
   { id: "dashboard", label: "لوحة القيادة", href: "/", icon: LayoutDashboard, group: "main" },
+  { id: "meetings", label: "الاجتماع الأسبوعي", href: "/meetings", icon: CalendarCheck, group: "main" },
 
   { id: "expenses", label: "المصروفات", href: "/expenses", icon: Receipt, group: "finance" },
   { id: "revenue", label: "الإيرادات", href: "/revenue", icon: HandCoins, group: "finance" },

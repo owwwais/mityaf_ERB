@@ -13,8 +13,9 @@ import {
   services,
   settings,
   timeLogs,
+  weeklyReviews,
 } from "@/db/schema";
-import { addDays, currentMonth, shiftMonth, todayISO } from "@/lib/format";
+import { addDays, currentMonth, shiftMonth, todayISO, weekStart } from "@/lib/format";
 import { annualize } from "../finance/constants";
 import { computeQuote, type QuoteInput } from "../pricing/engine";
 import { costModelFrom, rulesFrom } from "../pricing/model";
@@ -366,4 +367,17 @@ export async function seedDemo(db: DB): Promise<void> {
     { date: on(0, 9), amount: 60, description: "استضافة ورسائل تذكير", categoryId: cat("استضافة وخوادم"), projectId: pCare.id, paidBy: tech.id, method: "card" },
   );
   await db.insert(expenses).values(expenseValues);
+
+  // ── محضر الأسبوع الماضي ──
+  await db.insert(weeklyReviews).values({
+    weekStart: addDays(weekStart(today), -7),
+    done: "تسليم الموقع التعريفي لمكتب أفق\nترحيل بيانات الوحدات للواحة العقارية",
+    blockers: "تجاوزنا ساعات الموقع التعريفي بسبب تعديلات لم تكن في النطاق",
+    decisions: "أي تعديل خارج النطاق المكتوب يُسعَّر بعرض مستقل قبل البدء\nرفع هامش المخاطرة للمواقع التعريفية إلى 20٪",
+    priorities: [
+      { text: "إرسال عرض نظام الولاء لمتجر زاد", ownerId: biz.id, done: true },
+      { text: "إنهاء اختبار صلاحيات منصة الوحدات", ownerId: tech.id, done: false },
+      { text: "عرض تجريبي لمقهى ركن", ownerId: biz.id, done: false },
+    ],
+  });
 }
