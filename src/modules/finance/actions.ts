@@ -4,8 +4,8 @@ import { revalidatePath } from "next/cache";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
-import { expenses, installments, operatingCosts, payments, projects, transfers } from "@/db/schema";
-import { requireUser } from "@/lib/auth";
+import { contributions, expenses, installments, operatingCosts, payments, projects, transfers } from "@/db/schema";
+import { requireAdmin, requireUser } from "@/lib/auth";
 import { todayISO } from "@/lib/format";
 import {
   fail,
@@ -14,13 +14,14 @@ import {
   zCheckbox,
   zChoice,
   zDate,
+  zId,
   zNumber,
   zOptionalId,
   zRequiredText,
   zText,
   type ActionResult,
 } from "@/lib/validation";
-import { CYCLE_KEYS, METHOD_KEYS, PAYMENT_KIND_KEYS } from "./constants";
+import { CONTRIBUTION_KIND_KEYS, CYCLE_KEYS, METHOD_KEYS, PAYMENT_KIND_KEYS } from "./constants";
 
 /** كل الصفحات تعرض أرقاماً مشتقة من الحركات، فنُبطل الكاش كاملاً بعد أي تعديل. */
 const refresh = () => revalidatePath("/", "layout");
@@ -179,6 +180,37 @@ export async function deleteTransfer(id: string): Promise<ActionResult> {
   await requireUser();
   const db = await getDb();
   await db.delete(transfers).where(eq(transfers.id, id));
+  refresh();
+  return { ok: true };
+}
+
+// ───────────────────────── مساهمات المؤسسين ─────────────────────────
+
+const contributionSchema = z.object({
+  partnerId: zId("الشريك"),
+  kind: zChoice(CONTRIBUTION_KIND_KEYS, "النوع"),
+  title: zRequiredText("الوصف", 160),
+  value: zNumber("القيمة", { positive: true }),
+  date: zDate(),
+  notes: zText(1000),
+});
+
+/** المساهمات تمس النسب، فتعديلها للمدير فقط. */
+export async function saveContribution(id: string | null, formData: FormData): Promise<ActionResult> {
+  const user = await requireAdmin();
+  const parsed = contributionSchema.safeParse(formObject(formData));
+  if (!parsed.success) return invalid(parsed.error);
+  const db = await getDb();
+  if (id) await db.update(contributions).set(parsed.data).where(eq(contributions.id, id));
+  else await db.insert(contributions).values({ ...parsed.data, createdBy: user.id });
+  refresh();
+  return { ok: true };
+}
+
+export async function deleteContribution(id: string): Promise<ActionResult> {
+  await requireAdmin();
+  const db = await getDb();
+  await db.delete(contributions).where(eq(contributions.id, id));
   refresh();
   return { ok: true };
 }

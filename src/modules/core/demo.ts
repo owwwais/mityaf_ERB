@@ -2,6 +2,7 @@ import { asc, eq } from "drizzle-orm";
 import type { DB } from "@/db";
 import {
   clients,
+  contributions,
   expenseCategories,
   expenses,
   installments,
@@ -380,4 +381,10 @@ export async function seedDemo(db: DB): Promise<void> {
       { text: "عرض تجريبي لمقهى ركن", ownerId: biz.id, done: false },
     ],
   });
+
+  // ── مساهمات المؤسسين (أمثلة) ──
+  await db.insert(contributions).values([
+    { partnerId: tech.id, kind: "asset", title: "منصة إدارة الوحدات كما بُنيت قبل الشركة", value: 8000, date: on(-3, 1), notes: "قيمة تقديرية للنقاش" },
+    { partnerId: biz.id, kind: "cash", title: "رسوم وثيقة العمل الحر والنطاق", value: 600, date: on(-2, 20) },
+  ]);
 }

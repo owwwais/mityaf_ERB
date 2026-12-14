@@ -3,12 +3,12 @@ import Link from "next/link";
 import { ArrowLeft, ArrowLeftRight, Landmark, Plus } from "lucide-react";
 import { DeleteButton } from "@/components/form";
 import { Modal } from "@/components/modal";
-import { Alert, Badge, Card, EmptyState, PageHeader, Row, cx } from "@/components/ui";
+import { Alert, Badge, Card, EmptyState, PageHeader, Row, Tabs, cx } from "@/components/ui";
 import { date, money, pct, todayISO } from "@/lib/format";
 import { partnerOptions } from "@/modules/core/queries";
 import { deleteTransfer } from "@/modules/finance/actions";
 import { TransferForm } from "@/modules/finance/components/forms";
-import { TREASURY_LABEL } from "@/modules/finance/constants";
+import { PARTNER_TABS, TREASURY_LABEL } from "@/modules/finance/constants";
 import { getSettlement, listTransfers } from "@/modules/finance/queries";
 import { TREASURY, type PartyPosition } from "@/modules/finance/settlement";
 
@@ -63,13 +63,15 @@ export default async function PartnersPage() {
     <>
       <PageHeader
         title="الشركاء والخزينة"
-        description="من يحمل المال الآن، ولمن يعود. تُحسب من كل دفعة ومصروف وتحويل مسجَّل."
+        description="من يحمل المال الآن ولمن يعود، وما أدخله كل مؤسس في الشركة."
         actions={
           <Modal trigger={<><Plus size={17} /> تحويل تسوية</>} title="تسجيل تحويل" description="تحويل فعلي بين شريك والخزينة، أو بين شريكين.">
             <TransferForm partners={options} today={today} />
           </Modal>
         }
       />
+
+      <Tabs items={PARTNER_TABS} current="/partners" />
 
       <div className="mb-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <PositionCard

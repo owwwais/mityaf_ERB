@@ -1,6 +1,6 @@
 import { ActionForm, CheckboxField, DateField, NumberField, SelectField, TextAreaField, TextField, type Option } from "@/components/form";
-import { saveExpense, saveOperatingCost, savePayment, saveTransfer } from "../actions";
-import { CYCLES, METHODS, PAYMENT_KINDS, TREASURY_LABEL, toOptions } from "../constants";
+import { saveContribution, saveExpense, saveOperatingCost, savePayment, saveTransfer } from "../actions";
+import { CONTRIBUTION_KINDS, CYCLES, METHODS, PAYMENT_KINDS, TREASURY_LABEL, toOptions } from "../constants";
 
 const cycleOptions = Object.entries(CYCLES).map(([value, c]) => ({ value, label: c.label }));
 
@@ -156,6 +156,35 @@ export function TransferForm({
       <NumberField label="المبلغ" name="amount" suffix="ر.س" defaultValue={preset?.amount} required />
       <DateField label="التاريخ" name="date" defaultValue={today} max={today} required />
       <TextField label="ملاحظات" name="notes" className="sm:col-span-2" />
+    </ActionForm>
+  );
+}
+
+type ContributionValues = { id: string; partnerId: string; kind: string; title: string; value: number; date: string; notes: string };
+
+export function ContributionForm({ contribution, partners, today }: { contribution?: ContributionValues; partners: Option[]; today: string }) {
+  return (
+    <ActionForm action={saveContribution.bind(null, contribution?.id ?? null)} className="grid gap-4 sm:grid-cols-2">
+      <SelectField label="الشريك" name="partnerId" options={partners} defaultValue={contribution?.partnerId ?? partners[0]?.value} />
+      <SelectField
+        label="النوع"
+        name="kind"
+        options={toOptions(CONTRIBUTION_KINDS)}
+        defaultValue={contribution?.kind ?? "cash"}
+        hint="الوقت لا يُسجَّل هنا: يُحسب من سجل الساعات."
+      />
+      <TextField
+        label="الوصف"
+        name="title"
+        defaultValue={contribution?.title}
+        placeholder="مثال: منصة إدارة الوحدات كما بُنيت قبل الشركة"
+        className="sm:col-span-2"
+        autoFocus={!contribution}
+        required
+      />
+      <NumberField label="القيمة المتفق عليها" name="value" suffix="ر.س" defaultValue={contribution?.value} hint="للأصل: القيمة التي اتفقتما عليها، لا تكلفته عليه." required />
+      <DateField label="التاريخ" name="date" defaultValue={contribution?.date ?? today} max={today} required />
+      <TextAreaField label="ملاحظات" name="notes" defaultValue={contribution?.notes} rows={2} className="sm:col-span-2" />
     </ActionForm>
   );
 }

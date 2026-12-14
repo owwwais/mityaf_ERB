@@ -2,11 +2,12 @@ import { and, asc, desc, eq, gte, ilike, isNotNull, isNull, lt, or, sql, type SQ
 import { alias } from "drizzle-orm/pg-core";
 import { getDb } from "@/db";
 import { monthOf, sumOf } from "@/db/helpers";
-import { clients, expenseCategories, expenses, operatingCosts, partners, payments, projects, transfers } from "@/db/schema";
+import { clients, contributions, expenseCategories, expenses, operatingCosts, partners, payments, projects, timeLogs, transfers } from "@/db/schema";
 import { requireUser } from "@/lib/auth";
-import { monthRange } from "@/lib/format";
+import { addDays, monthRange, todayISO } from "@/lib/format";
 import { getSettings, listPartners } from "../core/queries";
 import { annualize } from "./constants";
+import { commitment, computeContributions } from "./contributions";
 import { computeSettlement } from "./settlement";
 
 export async function listCategories() {
@@ -272,4 +273,62 @@ export async function getSettlement() {
     transfers: transferRows,
   });
   return { settlement, projects: projectRows, partners: partnerRows, settings };
+}
+
+// ───────────────────────── مساهمات المؤسسين ─────────────────────────
+
+export async function listContributions() {
+  await requireUser();
+  const db = await getDb();
+  return db
+    .select({
+      id: contributions.id,
+      partnerId: contributions.partnerId,
+      partnerName: partners.name,
+      kind: contributions.kind,
+      title: contributions.title,
+      value: contributions.value,
+      date: contributions.date,
+      notes: contributions.notes,
+    })
+    .from(contributions)
+    .leftJoin(partners, eq(contributions.partnerId, partners.id))
+    .orderBy(desc(contributions.date), desc(contributions.createdAt));
+}
+
+const COMMITMENT_WEEKS = 4;
+
+export async function getContributionsSummary() {
+  await requireUser();
+  const db = await getDb();
+  const since = addDays(todayISO(), -7 * COMMITMENT_WEEKS);
+  const [partnerRows, allHours, recentHours, entries, pocket] = await Promise.all([
+    listPartners({ includeInactive: true }),
+    db.select({ partnerId: timeLogs.partnerId, hours: sumOf(timeLogs.hours) }).from(timeLogs).groupBy(timeLogs.partnerId),
+    db
+      .select({ partnerId: timeLogs.partnerId, hours: sumOf(timeLogs.hours) })
+      .from(timeLogs)
+      .where(gte(timeLogs.date, since))
+      .groupBy(timeLogs.partnerId),
+    db.select({ partnerId: contributions.partnerId, kind: contributions.kind, value: contributions.value }).from(contributions),
+    db
+      .select({ partnerId: expenses.paidBy, total: sumOf(expenses.amount) })
+      .from(expenses)
+      .where(isNotNull(expenses.paidBy))
+      .groupBy(expenses.paidBy),
+  ]);
+  const summary = computeContributions({
+    partners: partnerRows,
+    hours: new Map(allHours.map((r) => [r.partnerId, r.hours])),
+    entries,
+  });
+  const recent = new Map(recentHours.map((r) => [r.partnerId, r.hours]));
+  const paidFromPocket = new Map(pocket.map((r) => [r.partnerId ?? "", r.total]));
+  return {
+    ...summary,
+    weeks: COMMITMENT_WEEKS,
+    partnerRows,
+    commitment: new Map(partnerRows.map((p) => [p.id, commitment(recent.get(p.id) ?? 0, COMMITMENT_WEEKS, p.weeklyHours)])),
+    paidFromPocket,
+  };
 }

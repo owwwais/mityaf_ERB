@@ -35,3 +35,16 @@ export const EXPENSE_TABS = [
   { href: "/expenses", label: "سجل المصروفات" },
   { href: "/expenses/recurring", label: "التكاليف المتكررة" },
 ];
+
+export const CONTRIBUTION_KINDS = {
+  cash: "مال مدفوع",
+  asset: "أصل",
+  other: "أخرى",
+} as const;
+export type ContributionKindKey = keyof typeof CONTRIBUTION_KINDS;
+export const CONTRIBUTION_KIND_KEYS = Object.keys(CONTRIBUTION_KINDS) as [ContributionKindKey, ...ContributionKindKey[]];
+
+export const PARTNER_TABS = [
+  { href: "/partners", label: "التسوية" },
+  { href: "/partners/contributions", label: "مساهمات المؤسسين" },
+];

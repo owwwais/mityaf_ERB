@@ -78,6 +78,29 @@ export const transfers = pgTable("transfers", {
   createdAt: createdAt(),
 });
 
+/**
+ * مساهمات المؤسسين المسجّلة يدوياً: مال دُفع كرأس مال، أو أصل أُدخل للشركة (منتج مبني، نطاق، جهاز).
+ * الوقت لا يُسجَّل هنا: يُحسب من سجل الساعات.
+ */
+export const contributions = pgTable(
+  "contributions",
+  {
+    id: id(),
+    partnerId: uuid()
+      .notNull()
+      .references(() => partners.id, { onDelete: "cascade" }),
+    kind: text().$type<"cash" | "asset" | "other">().notNull().default("cash"),
+    title: text().notNull(),
+    value: money().notNull(),
+    date: date({ mode: "string" }).notNull(),
+    notes: text().notNull().default(""),
+    createdBy: uuid().references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("contributions_partner_idx").on(t.partnerId)],
+);
+
+export type Contribution = typeof contributions.$inferSelect;
 export type ExpenseCategory = typeof expenseCategories.$inferSelect;
 export type OperatingCost = typeof operatingCosts.$inferSelect;
 export type Expense = typeof expenses.$inferSelect;
