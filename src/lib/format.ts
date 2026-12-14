@@ -43,6 +43,14 @@ export function hours(n: number): string {
   return `${num(n, 1)} س`;
 }
 
+/** عدد الأيام بصيغته العربية الصحيحة: يوم واحد، يومين، 5 أيام، 12 يوماً. */
+export function days(n: number): string {
+  const d = Math.max(Math.round(n), 0);
+  if (d === 1) return "يوم واحد";
+  if (d === 2) return "يومين";
+  return `${num(d, 0)} ${d >= 3 && d <= 10 ? "أيام" : "يوماً"}`;
+}
+
 /** عدد الأسابيع بصيغته العربية الصحيحة: أسبوع، أسبوعان، 3 أسابيع، 11 أسبوعاً. */
 export function weeks(n: number): string {
   const w = Math.max(Math.ceil(n), 1);

@@ -1,4 +1,4 @@
-import { date, index, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { date, index, integer, pgTable, text, uuid } from "drizzle-orm/pg-core";
 import { createdAt, hours, id, money } from "../../db/columns";
 import { partners } from "../core/schema";
 import { clients } from "../crm/schema";
@@ -41,5 +41,24 @@ export const timeLogs = pgTable(
   (t) => [index("time_logs_project_idx").on(t.projectId), index("time_logs_date_idx").on(t.date)],
 );
 
+/** أقساط المشروع. تاريخ فارغ = «عند التسليم» ويُستحق في موعد تسليم المشروع. */
+export const installments = pgTable(
+  "installments",
+  {
+    id: id(),
+    projectId: uuid()
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    title: text().notNull(),
+    amount: money().notNull(),
+    dueDate: date({ mode: "string" }),
+    sort: integer().notNull().default(0),
+    notes: text().notNull().default(""),
+    createdAt: createdAt(),
+  },
+  (t) => [index("installments_project_idx").on(t.projectId)],
+);
+
 export type Project = typeof projects.$inferSelect;
+export type Installment = typeof installments.$inferSelect;
 export type TimeLog = typeof timeLogs.$inferSelect;

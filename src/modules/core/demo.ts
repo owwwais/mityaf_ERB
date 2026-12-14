@@ -4,6 +4,7 @@ import {
   clients,
   expenseCategories,
   expenses,
+  installments,
   operatingCosts,
   partners,
   payments,
@@ -311,12 +312,26 @@ export async function seedDemo(db: DB): Promise<void> {
     { projectId: pCare.id, partnerId: tech.id, date: on(0, 8), hours: 3, note: "صيانة ودعم" },
   ]);
 
-  // ── المقبوضات ──
+  // ── جداول الدفعات ──
   const half = (n: number) => Math.round(n / 2);
+  const quarter = Math.round(pUnits.price / 4);
+  const [siteDown, siteFinal, unitsDown] = await db
+    .insert(installments)
+    .values([
+      { projectId: pSite.id, title: "دفعة مقدمة عند التعاقد", amount: half(pSite.price), dueDate: on(-3, 9), sort: 0 },
+      { projectId: pSite.id, title: "الدفعة النهائية عند التسليم", amount: pSite.price - half(pSite.price), dueDate: null, sort: 1 },
+      { projectId: pUnits.id, title: "دفعة مقدمة عند التعاقد", amount: half(pUnits.price), dueDate: on(-2, 8), sort: 0 },
+      // مثال لقسط متأخر: كان مستحقاً بعد ترحيل البيانات قبل خمسة أيام.
+      { projectId: pUnits.id, title: "دفعة بعد ترحيل البيانات", amount: quarter, dueDate: addDays(today, -5), sort: 1 },
+      { projectId: pUnits.id, title: "الدفعة النهائية عند التسليم", amount: pUnits.price - half(pUnits.price) - quarter, dueDate: null, sort: 2 },
+    ])
+    .returning({ id: installments.id });
+
+  // ── المقبوضات ──
   await db.insert(payments).values([
-    { date: on(-3, 9), amount: half(pSite.price), projectId: pSite.id, clientId: pSite.clientId, kind: "down_payment", receivedBy: biz.id },
-    { date: on(-2, 7), amount: pSite.price - half(pSite.price), projectId: pSite.id, clientId: pSite.clientId, kind: "final", receivedBy: tech.id },
-    { date: on(-2, 8), amount: half(pUnits.price), projectId: pUnits.id, clientId: pUnits.clientId, kind: "down_payment", receivedBy: biz.id },
+    { date: on(-3, 9), amount: half(pSite.price), projectId: pSite.id, clientId: pSite.clientId, kind: "down_payment", installmentId: siteDown.id, receivedBy: biz.id },
+    { date: on(-2, 7), amount: pSite.price - half(pSite.price), projectId: pSite.id, clientId: pSite.clientId, kind: "final", installmentId: siteFinal.id, receivedBy: tech.id },
+    { date: on(-2, 8), amount: half(pUnits.price), projectId: pUnits.id, clientId: pUnits.clientId, kind: "down_payment", installmentId: unitsDown.id, receivedBy: biz.id },
     { date: on(-1, 3), amount: pCare.price, projectId: pCare.id, clientId: pCare.clientId, kind: "subscription", receivedBy: biz.id },
     { date: on(0, 3), amount: pCare.price, projectId: pCare.id, clientId: pCare.clientId, kind: "subscription", receivedBy: biz.id },
   ]);

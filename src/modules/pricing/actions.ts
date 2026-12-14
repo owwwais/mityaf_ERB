@@ -4,10 +4,11 @@ import { revalidatePath } from "next/cache";
 import { eq, like } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, type DB, type Tx } from "@/db";
-import { clients, projects, quotes } from "@/db/schema";
+import { clients, installments, projects, quotes } from "@/db/schema";
 import { requireUser } from "@/lib/auth";
 import { addDays, todayISO } from "@/lib/format";
 import { fail, invalid, type ActionResult } from "@/lib/validation";
+import { defaultSchedule } from "../projects/installments";
 import { computeQuote } from "./engine";
 import { getPricingContext } from "./queries";
 
@@ -169,6 +170,10 @@ export async function acceptQuote(quoteId: string): Promise<ActionResult> {
         dueDate: weeks ? addDays(today, Math.ceil(weeks) * 7) : null,
       })
       .returning({ id: projects.id });
+    if (quote.inputs.billing === "one_time") {
+      const rows = defaultSchedule({ price: quote.price, downPaymentPct: quote.inputs.downPaymentPct, startDate: today });
+      if (rows.length) await tx.insert(installments).values(rows.map((r, sort) => ({ ...r, projectId: project.id, sort })));
+    }
     await tx.update(quotes).set({ status: "accepted", updatedAt: new Date() }).where(eq(quotes.id, quoteId));
     if (quote.clientId) await tx.update(clients).set({ stage: "won" }).where(eq(clients.id, quote.clientId));
     return project.id;

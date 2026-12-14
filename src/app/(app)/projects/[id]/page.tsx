@@ -18,7 +18,8 @@ import { getPricingContext } from "@/modules/pricing/queries";
 import { deleteProject, deleteTimeLog } from "@/modules/projects/actions";
 import { ProjectForm, TimeLogForm } from "@/modules/projects/components/forms";
 import { BILLING, projectStatusMeta } from "@/modules/projects/constants";
-import { getProject, listTimeLogs } from "@/modules/projects/queries";
+import { getProject, getSchedule, listTimeLogs } from "@/modules/projects/queries";
+import { ScheduleCard } from "@/modules/projects/components/schedule-card";
 
 export const metadata: Metadata = { title: "مشروع" };
 
@@ -27,7 +28,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
   const project = await getProject(id);
   if (!project) notFound();
 
-  const [settings, lookups, clients, logs, payments, expenses, { model, rules }] = await Promise.all([
+  const [settings, lookups, clients, logs, payments, expenses, { model, rules }, schedule] = await Promise.all([
     getSettings(),
     getFormLookups(),
     clientOptions(),
@@ -35,6 +36,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
     listPayments({ projectId: id }),
     listExpenses({ projectId: id }),
     getPricingContext(),
+    getSchedule(project),
   ]);
 
   const meta = projectStatusMeta(project.status);
@@ -120,6 +122,8 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
 
       <div className="grid items-start gap-5 lg:grid-cols-3">
         <div className="space-y-5 lg:col-span-2">
+          {project.billing === "one_time" && <ScheduleCard project={project} schedule={schedule} lookups={lookups} downPaymentPct={settings.downPaymentPct} />}
+
           <Card
             flush
             title="سجل الساعات"

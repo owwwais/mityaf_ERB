@@ -1,5 +1,5 @@
 import { ActionForm, DateField, NumberField, SelectField, TextAreaField, TextField, type Option } from "@/components/form";
-import { saveProject, saveTimeLog } from "../actions";
+import { saveInstallment, saveProject, saveTimeLog } from "../actions";
 import { BILLING, PROJECT_STATUSES, PROJECT_TYPES } from "../constants";
 
 type ProjectValues = {
@@ -54,6 +54,19 @@ export function TimeLogForm({ projectId, partners, myPartnerId, today }: { proje
       <DateField label="التاريخ" name="date" defaultValue={today} max={today} required />
       <SelectField label="الشريك" name="partnerId" options={partners} defaultValue={myPartnerId ?? partners[0]?.value} />
       <TextField label="ماذا أُنجز؟" name="note" />
+    </ActionForm>
+  );
+}
+
+type InstallmentValues = { id: string; title: string; amount: number; dueDate: string | null; notes: string };
+
+export function InstallmentForm({ projectId, installment, suggestedAmount }: { projectId: string; installment?: InstallmentValues; suggestedAmount?: number }) {
+  return (
+    <ActionForm action={saveInstallment.bind(null, projectId, installment?.id ?? null)} className="grid gap-4 sm:grid-cols-2">
+      <TextField label="وصف القسط" name="title" defaultValue={installment?.title} placeholder="مثال: دفعة بعد تسليم التصميم" className="sm:col-span-2" autoFocus={!installment} required />
+      <NumberField label="المبلغ" name="amount" suffix="ر.س" defaultValue={installment?.amount ?? (suggestedAmount && suggestedAmount > 0 ? suggestedAmount : undefined)} required />
+      <DateField label="تاريخ الاستحقاق" name="dueDate" defaultValue={installment?.dueDate ?? ""} hint="اتركه فارغاً إن كان «عند التسليم»: يُستحق في موعد تسليم المشروع." />
+      <TextAreaField label="ملاحظات" name="notes" defaultValue={installment?.notes} rows={2} className="sm:col-span-2" />
     </ActionForm>
   );
 }

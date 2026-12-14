@@ -9,6 +9,7 @@ import {
   clients,
   expenseCategories,
   expenses,
+  installments,
   operatingCosts,
   partners,
   payments,
@@ -327,6 +328,7 @@ export async function resetOperationalData(formData: FormData): Promise<ActionRe
     await tx.delete(transfers);
     await tx.delete(expenses);
     await tx.delete(payments);
+    await tx.delete(installments);
     await tx.delete(projects);
     await tx.delete(quotes);
     await tx.delete(clients);

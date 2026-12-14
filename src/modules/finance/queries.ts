@@ -148,6 +148,7 @@ export async function listPayments(filter: { month?: string; projectId?: string;
       date: payments.date,
       amount: payments.amount,
       kind: payments.kind,
+      installmentId: payments.installmentId,
       method: payments.method,
       notes: payments.notes,
       projectId: payments.projectId,

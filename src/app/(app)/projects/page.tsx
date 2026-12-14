@@ -9,7 +9,7 @@ import { getSettings, listPartners, partnerOptions } from "@/modules/core/querie
 import { clientOptions } from "@/modules/crm/queries";
 import { ProjectForm } from "@/modules/projects/components/forms";
 import { BILLING, PROJECT_STATUSES, projectStatusMeta } from "@/modules/projects/constants";
-import { listProjects } from "@/modules/projects/queries";
+import { listProjects, scheduleOverview } from "@/modules/projects/queries";
 
 export const metadata: Metadata = { title: "المشاريع" };
 
@@ -23,7 +23,15 @@ function Bar({ value, max, danger }: { value: number; max: number; danger?: bool
 }
 
 export default async function ProjectsPage({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
-  const [{ status }, all, settings, clients, partners] = await Promise.all([searchParams, listProjects(), getSettings(), clientOptions(), listPartners()]);
+  const [{ status }, all, settings, clients, partners, schedules] = await Promise.all([
+    searchParams,
+    listProjects(),
+    getSettings(),
+    clientOptions(),
+    listPartners(),
+    scheduleOverview(),
+  ]);
+  const overdueBy = new Map(schedules.map((r) => [r.projectId, r.schedule.overdue]));
   const rows = status ? all.filter((p) => p.status === status) : all;
   const open = all.filter((p) => p.open);
   const overrunLimit = settings.hoursOverrunAlertPct;
@@ -113,6 +121,11 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                           {p.billing === "one_time" && <span className="text-ink-3"> / {money(p.price, { digits: 0 })}</span>}
                         </span>
                         {p.billing === "one_time" && <Bar value={p.collected} max={p.price} />}
+                        {(overdueBy.get(p.id) ?? 0) > 0 && (
+                          <span className="mt-1 flex items-center gap-1 text-xs font-semibold text-danger">
+                            <AlertTriangle size={12} aria-hidden /> متأخر {money(overdueBy.get(p.id) ?? 0, { digits: 0 })}
+                          </span>
+                        )}
                       </td>
                       <td className="cell-num font-semibold">
                         {money(p.price, { digits: 0 })}

@@ -81,16 +81,30 @@ type PaymentValues = {
   projectId: string | null;
   clientId: string | null;
   kind: string;
+  installmentId?: string | null;
   receivedBy: string | null;
   method: string;
   notes: string;
 };
 
-export function PaymentForm({ payment, lookups, projectId }: { payment?: PaymentValues; lookups: FormLookups; projectId?: string }) {
+export function PaymentForm({
+  payment,
+  lookups,
+  projectId,
+  installment,
+}: {
+  payment?: PaymentValues;
+  lookups: FormLookups;
+  projectId?: string;
+  /** تسجيل استلام قسط بعينه: يُربط به ويُقترح المتبقي منه. */
+  installment?: { id: string; remaining: number; kind: string };
+}) {
   const fixedProject = projectId ?? null;
+  const installmentId = installment?.id ?? payment?.installmentId ?? "";
   return (
     <ActionForm action={savePayment.bind(null, payment?.id ?? null)} submitLabel={payment ? "حفظ التعديل" : "تسجيل الدفعة"} className="grid gap-4 sm:grid-cols-2">
-      <NumberField label="المبلغ المستلم" name="amount" suffix="ر.س" defaultValue={payment?.amount} autoFocus={!payment} required />
+      <input type="hidden" name="installmentId" value={installmentId} />
+      <NumberField label="المبلغ المستلم" name="amount" suffix="ر.س" defaultValue={payment?.amount ?? installment?.remaining} autoFocus={!payment} required />
       <DateField label="تاريخ الاستلام" name="date" defaultValue={payment?.date ?? lookups.today} max={lookups.today} required />
       <SelectField
         label="المشروع"
@@ -100,7 +114,7 @@ export function PaymentForm({ payment, lookups, projectId }: { payment?: Payment
         defaultValue={payment?.projectId ?? fixedProject ?? ""}
         hint="الإيراد العام يذهب كاملاً لخزينة الشركة."
       />
-      <SelectField label="نوع الدفعة" name="kind" options={toOptions(PAYMENT_KINDS)} defaultValue={payment?.kind ?? "down_payment"} />
+      <SelectField label="نوع الدفعة" name="kind" options={toOptions(PAYMENT_KINDS)} defaultValue={payment?.kind ?? installment?.kind ?? "down_payment"} />
       <SelectField
         label="استلمها"
         name="receivedBy"

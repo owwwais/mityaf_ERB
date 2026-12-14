@@ -2,7 +2,7 @@ import { boolean, date, index, integer, pgTable, text, uuid } from "drizzle-orm/
 import { createdAt, id, money } from "../../db/columns";
 import { partners, users } from "../core/schema";
 import { clients } from "../crm/schema";
-import { projects } from "../projects/schema";
+import { installments, projects } from "../projects/schema";
 
 export const expenseCategories = pgTable("expense_categories", {
   id: id(),
@@ -55,6 +55,8 @@ export const payments = pgTable(
     projectId: uuid().references(() => projects.id, { onDelete: "set null" }),
     clientId: uuid().references(() => clients.id, { onDelete: "set null" }),
     kind: text().notNull().default("down_payment"),
+    /** القسط الذي تسدده الدفعة. فارغ = تملأ أقدم قسط غير مدفوع. */
+    installmentId: uuid().references(() => installments.id, { onDelete: "set null" }),
     /** فارغ = دخل حساب الشركة. غير فارغ = استلمه الشريك في حسابه الشخصي. */
     receivedBy: uuid().references(() => partners.id, { onDelete: "set null" }),
     method: text().notNull().default("transfer"),

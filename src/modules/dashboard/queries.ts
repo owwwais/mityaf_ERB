@@ -3,7 +3,7 @@ import { getDb } from "@/db";
 import { sumOf } from "@/db/helpers";
 import { timeLogs } from "@/db/schema";
 import { requireUser } from "@/lib/auth";
-import { addDays, currentMonth, lastMonths, monthRange, todayISO, weekStart } from "@/lib/format";
+import { addDays, currentMonth, days, lastMonths, monthRange, todayISO, weekStart } from "@/lib/format";
 import { getSettings, listPartners } from "../core/queries";
 import { stageMeta } from "../crm/constants";
 import { listClients } from "../crm/queries";
@@ -20,7 +20,7 @@ import {
 import { assessWorkload } from "../pricing/engine";
 import { costModelFrom } from "../pricing/model";
 import { listQuotes } from "../pricing/queries";
-import { listProjects } from "../projects/queries";
+import { listProjects, scheduleOverview } from "../projects/queries";
 
 /** أهداف لوحة المؤشرات الأسبوعية كما في خطة الـ90 يوماً. */
 export const WEEKLY_TARGETS = { newLeads: 5, quotesSent: 2, payingClients90d: 2, conversionPct: 30 };
@@ -37,7 +37,7 @@ export async function getDashboard() {
   const week = weekStart(today);
   const ninetyDaysAgo = addDays(today, -90);
 
-  const [settings, partners, series, categories, projects, clients, quotes, { settlement }, costs, recorded, concentration, recentExpenses, recentPayments, [weekHours]] =
+  const [settings, partners, series, categories, projects, clients, quotes, { settlement }, costs, recorded, concentration, recentExpenses, recentPayments, [weekHours], schedules] =
     await Promise.all([
       getSettings(),
       listPartners(),
@@ -53,6 +53,7 @@ export async function getDashboard() {
       listExpenses({}, 6),
       listPayments({}, 6),
       db.select({ total: sumOf(timeLogs.hours) }).from(timeLogs).where(gte(timeLogs.date, week)),
+      scheduleOverview(),
     ]);
 
   const current = series[series.length - 1];
@@ -83,6 +84,30 @@ export async function getDashboard() {
   // ── التنبيهات ──
   const alerts: DashboardAlert[] = [];
   const fmt = (n: number) => Math.round(n).toLocaleString("en-US");
+
+  // الأقساط أولاً: المال المتأخر عند العملاء أهم ما يحتاج متابعة.
+  const installmentsDue = schedules.flatMap((row) => row.schedule.items.map((item) => ({ ...item, projectId: row.projectId, projectName: row.projectName })));
+  const late = installmentsDue.filter((i) => i.status === "overdue").sort((a, b) => b.daysLate - a.daysLate);
+  if (late.length) {
+    alerts.push({
+      level: "danger",
+      title:
+        late.length === 1
+          ? `قسط متأخر ${days(late[0].daysLate)}: ${fmt(late[0].remaining)} ${settings.currency} على «${late[0].projectName}»`
+          : `${late.length} أقساط متأخرة بمجموع ${fmt(late.reduce((s, i) => s + i.remaining, 0))} ${settings.currency}`,
+      detail: late.length === 1 ? late[0].title : late.slice(0, 3).map((i) => `${i.projectName} (${days(i.daysLate)})`).join("، "),
+      href: late.length === 1 ? `/projects/${late[0].projectId}` : "/revenue",
+    });
+  }
+  const soon = installmentsDue.filter((i) => i.status === "due_soon");
+  if (soon.length) {
+    alerts.push({
+      level: "info",
+      title: `${soon.length === 1 ? "قسط يستحق" : `${soon.length} أقساط تستحق`} خلال أسبوع بمجموع ${fmt(soon.reduce((s, i) => s + i.remaining, 0))} ${settings.currency}`,
+      detail: soon.slice(0, 3).map((i) => i.projectName).join("، "),
+      href: soon.length === 1 ? `/projects/${soon[0].projectId}` : "/revenue",
+    });
+  }
   const cap = settings.monthlyExpenseCap;
   if (cap > 0 && current.overhead >= cap) {
     alerts.push({ level: "danger", title: `المصروف التشغيلي تجاوز السقف الشهري بـ ${fmt(current.overhead - cap)} ${settings.currency}`, href: "/expenses" });

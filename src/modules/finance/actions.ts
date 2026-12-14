@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
-import { expenses, operatingCosts, payments, projects, transfers } from "@/db/schema";
+import { expenses, installments, operatingCosts, payments, projects, transfers } from "@/db/schema";
 import { requireUser } from "@/lib/auth";
 import { todayISO } from "@/lib/format";
 import {
@@ -115,6 +115,7 @@ const paymentSchema = z.object({
   projectId: zOptionalId,
   clientId: zOptionalId,
   kind: zChoice(PAYMENT_KIND_KEYS, "نوع الدفعة"),
+  installmentId: zOptionalId,
   receivedBy: zOptionalId,
   method: zChoice(METHOD_KEYS, "طريقة الدفع"),
   notes: zText(1000),
@@ -126,6 +127,12 @@ export async function savePayment(id: string | null, formData: FormData): Promis
   if (!parsed.success) return invalid(parsed.error);
   const db = await getDb();
   const data = { ...parsed.data };
+  if (data.installmentId) {
+    // القسط يحدد المشروع؛ ولا يُقبل قسط من مشروع آخر.
+    const [inst] = await db.select({ projectId: installments.projectId }).from(installments).where(eq(installments.id, data.installmentId)).limit(1);
+    if (!inst || (data.projectId && data.projectId !== inst.projectId)) data.installmentId = null;
+    else data.projectId = inst.projectId;
+  }
   if (data.projectId) {
     // عميل الدفعة يتبع عميل المشروع دائماً.
     const [project] = await db.select({ clientId: projects.clientId }).from(projects).where(eq(projects.id, data.projectId)).limit(1);
