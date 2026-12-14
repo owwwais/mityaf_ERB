@@ -8,6 +8,7 @@ import { clients } from "@/db/schema";
 import { requireUser } from "@/lib/auth";
 import { formObject, invalid, zChoice, zNumberOr, zOptionalDate, zRequiredText, zText, type ActionResult } from "@/lib/validation";
 import { SOURCE_KEYS, STAGE_KEYS } from "./constants";
+import { actorOf, audit } from "../core/audit";
 
 const clientSchema = z.object({
   name: zRequiredText("العميل / الجهة", 160),
@@ -26,21 +27,23 @@ const clientSchema = z.object({
 });
 
 export async function saveClient(id: string | null, formData: FormData): Promise<ActionResult> {
-  await requireUser();
+  const user = await requireUser();
   const parsed = clientSchema.safeParse(formObject(formData));
   if (!parsed.success) return invalid(parsed.error);
   const db = await getDb();
   let savedId = id;
   if (id) await db.update(clients).set(parsed.data).where(eq(clients.id, id));
   else [{ id: savedId }] = await db.insert(clients).values(parsed.data).returning({ id: clients.id });
+  await audit(actorOf(user), { action: id ? "update" : "create", entity: "client", entityId: savedId, summary: `${id ? "عدّل" : "أضاف"} العميل «${parsed.data.name}»` });
   revalidatePath("/", "layout");
   return { ok: true, id: savedId ?? undefined };
 }
 
 export async function deleteClient(id: string): Promise<ActionResult> {
-  await requireUser();
+  const user = await requireUser();
   const db = await getDb();
-  await db.delete(clients).where(eq(clients.id, id));
+  const [row] = await db.delete(clients).where(eq(clients.id, id)).returning({ name: clients.name });
+  if (row) await audit(actorOf(user), { action: "delete", entity: "client", entityId: id, summary: `حذف العميل «${row.name}»` });
   revalidatePath("/", "layout");
   return { ok: true };
 }

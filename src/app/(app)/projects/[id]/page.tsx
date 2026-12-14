@@ -160,7 +160,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
                         <td className="text-ink-2">{l.note || "—"}</td>
                         <td className="cell-num font-semibold">{hours(l.hours)}</td>
                         <td className="cell-actions">
-                          <DeleteButton action={deleteTimeLog.bind(null, l.id)} />
+                          <DeleteButton action={deleteTimeLog.bind(null, l.id)} undoable />
                         </td>
                       </tr>
                     ))}
@@ -192,7 +192,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
                         <td className="whitespace-nowrap text-ink-2">استلمها {p.receivedByName ?? TREASURY_LABEL}</td>
                         <td className="cell-num font-semibold text-success">{money(p.amount)}</td>
                         <td className="cell-actions">
-                          <DeleteButton action={deletePayment.bind(null, p.id)} />
+                          <DeleteButton action={deletePayment.bind(null, p.id)} undoable />
                         </td>
                       </tr>
                     ))}
@@ -225,7 +225,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
                         <td className="whitespace-nowrap text-ink-2">دفعها {e.paidByName ?? TREASURY_LABEL}</td>
                         <td className="cell-num font-semibold">{money(e.amount)}</td>
                         <td className="cell-actions">
-                          <DeleteButton action={deleteExpense.bind(null, e.id)} />
+                          <DeleteButton action={deleteExpense.bind(null, e.id)} undoable />
                         </td>
                       </tr>
                     ))}

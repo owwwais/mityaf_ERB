@@ -1,4 +1,4 @@
-import { boolean, integer, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { boolean, index, integer, jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { createdAt, hours, id, money, pct } from "../../db/columns";
 
 /** الشركاء: أصحاب الطاقة التشغيلية وحصص الأرباح. */
@@ -64,6 +64,29 @@ export const settings = pgTable("settings", {
 
   updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 });
+
+/**
+ * سجل النشاط: من فعل ماذا ومتى. يحمي الثقة بين الشريكين، ويحفظ نسخة من السجل المحذوف
+ * (snapshot) لما يمكن التراجع عن حذفه.
+ */
+export const activityLog = pgTable(
+  "activity_log",
+  {
+    id: id(),
+    userId: uuid().references(() => users.id, { onDelete: "set null" }),
+    /** اسم الفاعل وقت الحدث: يبقى حتى لو حُذف المستخدم، و«العميل» لما يحدث من رابط العرض. */
+    actorName: text().notNull(),
+    action: text().notNull(),
+    entity: text().notNull(),
+    entityId: text(),
+    summary: text().notNull(),
+    amount: money(),
+    snapshot: jsonb(),
+    restoredAt: timestamp({ withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("activity_log_created_idx").on(t.createdAt), index("activity_log_entity_idx").on(t.entity)],
+);
 
 export type Partner = typeof partners.$inferSelect;
 export type User = typeof users.$inferSelect;

@@ -210,7 +210,7 @@ export default async function PartnersPage() {
                     <td className="text-ink-2">{t.notes || "—"}</td>
                     <td className="cell-num font-semibold">{money(t.amount)}</td>
                     <td className="cell-actions">
-                      <DeleteButton action={deleteTransfer.bind(null, t.id)} confirm="حذف هذا التحويل من السجل؟" />
+                      <DeleteButton action={deleteTransfer.bind(null, t.id)} undoable />
                     </td>
                   </tr>
                 ))}

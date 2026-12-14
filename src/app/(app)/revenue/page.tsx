@@ -127,7 +127,7 @@ export default async function RevenuePage({ searchParams }: { searchParams: Prom
                           <Modal trigger={<Pencil size={15} />} triggerClassName="btn btn-ghost btn-icon text-ink-3" triggerLabel="تعديل" title="تعديل دفعة">
                             <PaymentForm payment={p} lookups={lookups} />
                           </Modal>
-                          <DeleteButton action={deletePayment.bind(null, p.id)} />
+                          <DeleteButton action={deletePayment.bind(null, p.id)} undoable />
                         </div>
                       </td>
                     </tr>

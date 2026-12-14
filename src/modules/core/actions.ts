@@ -6,6 +6,7 @@ import { and, count, eq, ne } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
 import {
+  activityLog,
   clients,
   contributions,
   expenseCategories,
@@ -50,6 +51,7 @@ import {
 } from "@/lib/validation";
 import { ensureDefaults } from "./defaults";
 import { seedDemo } from "./demo";
+import { actorOf, audit } from "./audit";
 
 const zEmail = z.preprocess((v) => (typeof v === "string" ? v.trim().toLowerCase() : v), z.email("البريد الإلكتروني غير صحيح"));
 const zPassword = z.string().min(8, "كلمة المرور: 8 أحرف على الأقل").max(200);
@@ -110,6 +112,7 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
     return fail("البريد أو كلمة المرور غير صحيحة.");
   }
   clearLoginFailures(email);
+  await audit(actorOf(user), { action: "login", entity: "system", summary: "سجّل الدخول" });
   await createSession(user.id);
   redirect("/");
 }
@@ -153,8 +156,10 @@ const settingsSchemas = {
     .refine((v) => v.finderPct + v.executorPct <= 100, { message: "مجموع نسبتي الجالب والمنفّذ يتجاوز 100٪", path: ["executorPct"] }),
 };
 
+const SETTINGS_SECTION_LABEL: Record<string, string> = { company: "الشركة", pricing: "التسعير", distribution: "توزيع الأرباح" };
+
 export async function saveSettings(section: keyof typeof settingsSchemas, formData: FormData): Promise<ActionResult> {
-  await requireAdmin();
+  const admin = await requireAdmin();
   const parsed = settingsSchemas[section].safeParse(formObject(formData));
   if (!parsed.success) return invalid(parsed.error);
   const db = await getDb();
@@ -165,6 +170,7 @@ export async function saveSettings(section: keyof typeof settingsSchemas, formDa
     .update(settings)
     .set({ ...values, updatedAt: new Date() })
     .where(eq(settings.id, 1));
+  await audit(actorOf(admin), { action: "settings", entity: "settings", entityId: section, summary: `عدّل إعدادات ${SETTINGS_SECTION_LABEL[section] ?? section}`, snapshot: { values } });
   revalidatePath("/", "layout");
   return { ok: true, message: "حُفظت الإعدادات." };
 }
@@ -181,12 +187,18 @@ const partnerSchema = z.object({
 });
 
 export async function savePartner(id: string | null, formData: FormData): Promise<ActionResult> {
-  await requireAdmin();
+  const admin = await requireAdmin();
   const parsed = partnerSchema.safeParse(formObject(formData));
   if (!parsed.success) return invalid(parsed.error);
   const db = await getDb();
   if (id) await db.update(partners).set(parsed.data).where(eq(partners.id, id));
   else await db.insert(partners).values(parsed.data);
+  await audit(actorOf(admin), {
+    action: id ? "update" : "create",
+    entity: "partner",
+    entityId: id,
+    summary: `${id ? "عدّل" : "أضاف"} الشريك «${parsed.data.name}» (حصة ${parsed.data.profitSharePct}٪، ${parsed.data.weeklyHours} ساعة أسبوعياً)`,
+  });
   revalidatePath("/", "layout");
   return { ok: true };
 }
@@ -225,6 +237,12 @@ export async function saveUser(id: string | null, formData: FormData): Promise<A
     if (!password) return { ok: false, message: "كلمة المرور مطلوبة للمستخدم الجديد.", fieldErrors: { password: "حقل مطلوب" } };
     await db.insert(users).values({ ...data, passwordHash: await hashPassword(password) });
   }
+  await audit(actorOf(admin), {
+    action: id ? "update" : "create",
+    entity: "user",
+    entityId: id,
+    summary: `${id ? "عدّل" : "أضاف"} المستخدم «${data.name}»${password && id ? " وغيّر كلمة مروره" : ""}`,
+  });
   revalidatePath("/settings");
   return { ok: true };
 }
@@ -233,7 +251,8 @@ export async function deleteUser(id: string): Promise<ActionResult> {
   const admin = await requireAdmin();
   if (id === admin.id) return fail("لا يمكنك حذف حسابك.");
   const db = await getDb();
-  await db.delete(users).where(eq(users.id, id));
+  const [row] = await db.delete(users).where(eq(users.id, id)).returning({ name: users.name });
+  if (row) await audit(actorOf(admin), { action: "delete", entity: "user", entityId: id, summary: `حذف المستخدم «${row.name}»` });
   revalidatePath("/settings");
   return { ok: true };
 }
@@ -253,13 +272,14 @@ export async function changePassword(formData: FormData): Promise<ActionResult> 
     .update(users)
     .set({ passwordHash: await hashPassword(parsed.data.next) })
     .where(eq(users.id, user.id));
+  await audit(actorOf(user), { action: "update", entity: "user", entityId: user.id, summary: "غيّر كلمة مروره" });
   return { ok: true, message: "تم تغيير كلمة المرور." };
 }
 
 // ───────────────────────── الفئات والخدمات ─────────────────────────
 
 export async function saveCategory(id: string | null, formData: FormData): Promise<ActionResult> {
-  await requireUser();
+  const user = await requireUser();
   const parsed = z.object({ name: zRequiredText("اسم الفئة", 60) }).safeParse(formObject(formData));
   if (!parsed.success) return invalid(parsed.error);
   const db = await getDb();
@@ -274,14 +294,16 @@ export async function saveCategory(id: string | null, formData: FormData): Promi
     const [{ n }] = await db.select({ n: count() }).from(expenseCategories);
     await db.insert(expenseCategories).values({ ...parsed.data, sort: n });
   }
+  await audit(actorOf(user), { action: id ? "update" : "create", entity: "category", entityId: id, summary: `${id ? "عدّل" : "أضاف"} فئة المصروف «${parsed.data.name}»` });
   revalidatePath("/", "layout");
   return { ok: true };
 }
 
 export async function deleteCategory(id: string): Promise<ActionResult> {
-  await requireAdmin();
+  const admin = await requireAdmin();
   const db = await getDb();
-  await db.delete(expenseCategories).where(eq(expenseCategories.id, id));
+  const [row] = await db.delete(expenseCategories).where(eq(expenseCategories.id, id)).returning({ name: expenseCategories.name });
+  if (row) await audit(actorOf(admin), { action: "delete", entity: "category", entityId: id, summary: `حذف فئة المصروف «${row.name}»` });
   revalidatePath("/", "layout");
   return { ok: true };
 }
@@ -296,7 +318,7 @@ const serviceSchema = z.object({
 });
 
 export async function saveService(id: string | null, formData: FormData): Promise<ActionResult> {
-  await requireUser();
+  const user = await requireUser();
   const parsed = serviceSchema.safeParse(formObject(formData));
   if (!parsed.success) return invalid(parsed.error);
   const db = await getDb();
@@ -305,14 +327,16 @@ export async function saveService(id: string | null, formData: FormData): Promis
     const [{ n }] = await db.select({ n: count() }).from(services);
     await db.insert(services).values({ ...parsed.data, sort: n });
   }
+  await audit(actorOf(user), { action: id ? "update" : "create", entity: "service", entityId: id, summary: `${id ? "عدّل" : "أضاف"} الخدمة «${parsed.data.name}»` });
   revalidatePath("/", "layout");
   return { ok: true };
 }
 
 export async function deleteService(id: string): Promise<ActionResult> {
-  await requireAdmin();
+  const admin = await requireAdmin();
   const db = await getDb();
-  await db.delete(services).where(eq(services.id, id));
+  const [row] = await db.delete(services).where(eq(services.id, id)).returning({ name: services.name });
+  if (row) await audit(actorOf(admin), { action: "delete", entity: "service", entityId: id, summary: `حذف الخدمة «${row.name}»` });
   revalidatePath("/", "layout");
   return { ok: true };
 }
@@ -321,7 +345,7 @@ export async function deleteService(id: string): Promise<ActionResult> {
 
 /** يحذف كل الحركات والسجلات (ومنها البيانات التجريبية) ويبقي الإعدادات والشركاء والمستخدمين والكتالوج. */
 export async function resetOperationalData(formData: FormData): Promise<ActionResult> {
-  await requireAdmin();
+  const admin = await requireAdmin();
   if (String(formData.get("confirm") ?? "").trim() !== "تصفير") {
     return { ok: false, message: "اكتب كلمة «تصفير» للتأكيد.", fieldErrors: { confirm: "اكتب: تصفير" } };
   }
@@ -339,7 +363,10 @@ export async function resetOperationalData(formData: FormData): Promise<ActionRe
     await tx.delete(operatingCosts);
     await tx.delete(weeklyReviews);
     await tx.delete(contributions);
+    // نسخ التراجع تشير إلى سجلات حُذفت للتو، فالسجل يبدأ من جديد بحدث التصفير نفسه.
+    await tx.delete(activityLog);
   });
+  await audit(actorOf(admin), { action: "delete", entity: "system", summary: "صفّر البيانات التشغيلية" });
   revalidatePath("/", "layout");
   return { ok: true, message: "حُذفت كل الحركات والسجلات. الإعدادات والشركاء والمستخدمون والكتالوج كما هي." };
 }

@@ -10,6 +10,7 @@ import { todayISO } from "@/lib/format";
 import { fail, formObject, invalid, zChoice, zDate, zNumber, zOptionalDate, zOptionalId, zText, type ActionResult } from "@/lib/validation";
 import { METHOD_KEYS } from "../finance/constants";
 import { SUBSCRIPTION_STATUS_KEYS } from "./constants";
+import { actorOf, audit } from "../core/audit";
 
 const refresh = () => revalidatePath("/", "layout");
 
@@ -27,7 +28,7 @@ const subscriptionSchema = z.object({
 });
 
 export async function saveSubscription(id: string | null, formData: FormData): Promise<ActionResult> {
-  await requireUser();
+  const user = await requireUser();
   const parsed = subscriptionSchema.safeParse(formObject(formData));
   if (!parsed.success) return invalid(parsed.error);
   const data = { ...parsed.data };
@@ -39,15 +40,17 @@ export async function saveSubscription(id: string | null, formData: FormData): P
   const db = await getDb();
   if (id) await db.update(subscriptions).set(data).where(eq(subscriptions.id, id));
   else await db.insert(subscriptions).values(data);
+  await audit(actorOf(user), { action: id ? "update" : "create", entity: "subscription", entityId: id, summary: `${id ? "عدّل" : "أضاف"} اشتراك${data.plan ? ` «${data.plan}»` : ""}`, amount: data.amount });
   refresh();
   return { ok: true };
 }
 
 export async function deleteSubscription(id: string): Promise<ActionResult> {
-  await requireUser();
+  const user = await requireUser();
   const db = await getDb();
   // دفعاته تبقى إيراداً مسجّلاً.
-  await db.delete(subscriptions).where(eq(subscriptions.id, id));
+  const [row] = await db.delete(subscriptions).where(eq(subscriptions.id, id)).returning();
+  if (row) await audit(actorOf(user), { action: "delete", entity: "subscription", entityId: id, summary: `حذف اشتراك${row.plan ? ` «${row.plan}»` : ""}`, amount: row.amount });
   refresh();
   return { ok: true };
 }
@@ -76,6 +79,7 @@ export async function recordRenewal(subscriptionId: string, formData: FormData):
     projectId: sub.projectId,
     createdBy: user.id,
   });
+  await audit(actorOf(user), { action: "create", entity: "payment", entityId: sub.id, summary: `سجّل دفعة تجديد اشتراك${sub.plan ? ` «${sub.plan}»` : ""}`, amount: parsed.data.amount });
   refresh();
   return { ok: true };
 }

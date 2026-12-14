@@ -14,6 +14,8 @@ import {
 } from "react";
 import { LoaderCircle, Trash2 } from "lucide-react";
 import type { ActionResult } from "@/lib/validation";
+import { undoDelete } from "@/modules/core/activity-actions";
+import { useConfirm, useToast } from "./feedback";
 import { useCloseModal } from "./modal";
 import { cx } from "./ui";
 
@@ -51,6 +53,7 @@ export function ActionForm({
   const [result, setResult] = useState<ActionResult | null>(null);
   const [pending, startTransition] = useTransition();
   const closeModal = useCloseModal();
+  const toast = useToast();
   const formRef = useRef<HTMLFormElement>(null);
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -61,8 +64,11 @@ export function ActionForm({
       setResult(res);
       if (res.ok) {
         onSuccess?.(res);
-        if (closeModal && !keepOpen) closeModal();
-        else if (!keepValues) formRef.current?.reset();
+        if (closeModal && !keepOpen) {
+          closeModal();
+          // النافذة أُغلقت، فالتأكيد يظهر إشعاراً عابراً.
+          toast(res.message ?? successMessage ?? "تم الحفظ");
+        } else if (!keepValues) formRef.current?.reset();
       }
     });
   }
@@ -231,21 +237,49 @@ export function CheckboxField({ label, name, hint, defaultChecked }: { label: st
   );
 }
 
+/** يعرض نتيجة إجراء: الخطأ إشعاراً أحمر، والحذف القابل للتراجع إشعاراً بزر «تراجع». */
+export function useResultFeedback() {
+  const toast = useToast();
+  return (res: ActionResult) => {
+    if (!res.ok) return toast(res.message, { tone: "error" });
+    if (res.undoId) {
+      const undoId = res.undoId;
+      return toast(res.message ?? "حُذف السجل", {
+        tone: "info",
+        action: {
+          label: "تراجع",
+          run: async () => {
+            const back = await undoDelete(undoId);
+            toast(back.ok ? (back.message ?? "استُعيد") : back.message, { tone: back.ok ? "success" : "error" });
+          },
+        },
+      });
+    }
+    if (res.message) toast(res.message);
+  };
+}
+
 /** زر ينفّذ إجراءً بعد تأكيد (حذف، تغيير حالة…). */
 export function ActionButton({
   action,
   confirm,
+  confirmLabel,
+  danger,
   children,
   className = "btn btn-ghost btn-sm",
   label,
 }: {
   action: () => Promise<ActionResult>;
   confirm?: string;
+  confirmLabel?: string;
+  danger?: boolean;
   children: ReactNode;
   className?: string;
   label?: string;
 }) {
   const [pending, startTransition] = useTransition();
+  const ask = useConfirm();
+  const report = useResultFeedback();
   return (
     <button
       type="button"
@@ -253,11 +287,10 @@ export function ActionButton({
       disabled={pending}
       aria-label={label}
       title={label}
-      onClick={() => {
-        if (confirm && !window.confirm(confirm)) return;
+      onClick={async () => {
+        if (confirm && !(await ask({ title: confirm, confirmLabel, danger }))) return;
         startTransition(async () => {
-          const res = await action();
-          if (!res.ok) window.alert(res.message);
+          report(await action());
         });
       }}
     >
@@ -266,9 +299,20 @@ export function ActionButton({
   );
 }
 
-export function DeleteButton({ action, confirm = "حذف هذا السجل نهائياً؟" }: { action: () => Promise<ActionResult>; confirm?: string }) {
+/**
+ * زر الحذف. السجلات المالية اليومية (مصروف، دفعة، تحويل، ساعات) تُحذف مباشرة مع إشعار «تراجع» بدل سؤال تأكيد؛
+ * وما لا يُستعاد يسأل أولاً.
+ */
+export function DeleteButton({ action, confirm = "حذف هذا السجل نهائياً؟", undoable }: { action: () => Promise<ActionResult>; confirm?: string; undoable?: boolean }) {
   return (
-    <ActionButton action={action} confirm={confirm} className="btn btn-ghost btn-icon text-ink-3 hover:text-danger" label="حذف">
+    <ActionButton
+      action={action}
+      confirm={undoable ? undefined : confirm}
+      confirmLabel="حذف"
+      danger
+      className="btn btn-ghost btn-icon text-ink-3 hover:text-danger"
+      label="حذف"
+    >
       <Trash2 size={16} />
     </ActionButton>
   );

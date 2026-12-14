@@ -102,6 +102,22 @@ const riyadh = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Riyadh", year:
 export function todayISO(): string {
   return riyadh.format(new Date());
 }
+/** يوم لحظةٍ ما (YYYY-MM-DD) بتوقيت الرياض. */
+export function riyadhDay(at: Date): string {
+  return riyadh.format(at);
+}
+const timeFmt = new Intl.DateTimeFormat("ar-SA-u-ca-gregory-nu-latn", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Riyadh" });
+/** 3:45 م بتوقيت الرياض */
+export function clock(at: Date): string {
+  return timeFmt.format(at);
+}
+/** اليوم / أمس / 12 ديسمبر 2026 */
+export function dayLabel(iso: string): string {
+  const today = todayISO();
+  if (iso === today) return "اليوم";
+  if (iso === addDays(today, -1)) return "أمس";
+  return date(iso);
+}
 export function currentMonth(): string {
   return todayISO().slice(0, 7);
 }

@@ -4,6 +4,7 @@ import {
   CalendarCheck,
   FolderKanban,
   HandCoins,
+  History,
   LayoutDashboard,
   Receipt,
   Repeat2,
@@ -48,5 +49,6 @@ export const MODULES: ModuleDef[] = [
   { id: "projects", label: "المشاريع", href: "/projects", icon: FolderKanban, group: "work" },
   { id: "clients", label: "العملاء", href: "/clients", icon: Users, group: "work" },
 
+  { id: "activity", label: "سجل النشاط", href: "/activity", icon: History, group: "system" },
   { id: "settings", label: "الإعدادات", href: "/settings", icon: Settings, group: "system" },
 ];

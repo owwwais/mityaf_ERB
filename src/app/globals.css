@@ -358,9 +358,65 @@ dialog.modal {
 dialog.modal.modal-wide {
   width: min(46rem, calc(100vw - 1.5rem));
 }
+dialog.modal.modal-confirm {
+  width: min(26rem, calc(100vw - 1.5rem));
+}
 dialog.modal::backdrop {
   background: rgb(17 21 20 / 0.5);
   backdrop-filter: blur(2px);
+}
+
+/* الإشعارات العابرة: في الطبقة العليا أسفل الشاشة، فوق شريط الجوال السفلي. */
+.toast-region {
+  position: fixed;
+  inset: auto 0 max(1rem, env(safe-area-inset-bottom)) 0;
+  margin: 0 auto;
+  width: min(28rem, calc(100vw - 2rem));
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  overflow: visible;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.toast-region:not(:popover-open):empty {
+  display: none;
+}
+.toast {
+  @apply flex items-start gap-2.5 rounded-md border border-line bg-surface px-3.5 py-3 text-ink shadow-pop;
+  animation: toast-in 160ms ease-out;
+}
+.toast-icon {
+  margin-top: 0.15rem;
+  color: var(--accent);
+}
+.toast[data-tone="success"] .toast-icon {
+  color: var(--success);
+}
+.toast[data-tone="error"] {
+  @apply border-danger/40;
+}
+.toast[data-tone="error"] .toast-icon {
+  color: var(--danger);
+}
+.toast-action {
+  @apply -my-1 inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-sm px-2.5 text-sm font-bold text-primary-ink hover:bg-primary-soft disabled:opacity-60;
+}
+.toast-close {
+  @apply -my-1 -me-1.5 inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-sm text-ink-3 hover:bg-surface-2 hover:text-ink;
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    animation: none;
+  }
 }
 
 @media print {

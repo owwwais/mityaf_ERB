@@ -14,6 +14,7 @@ import { analyzeScope, type ScopeAnalysis } from "../ai/scope";
 import { convertQuoteToProject } from "./convert";
 import { computeQuote } from "./engine";
 import { getPricingContext } from "./queries";
+import { actorOf, audit } from "../core/audit";
 
 const refresh = () => revalidatePath("/", "layout");
 
@@ -120,12 +121,15 @@ export async function saveQuote(quoteId: string | null, payload: QuotePayload): 
       return row.id;
     });
   }
+  await audit(actorOf(user), { action: quoteId ? "update" : "create", entity: "quote", entityId: savedId, summary: `${quoteId ? "عدّل" : "أنشأ"} عرض السعر «${data.title}» بهامش ${Math.round(result.marginPct)}٪`, amount: result.finalPrice });
   refresh();
   return { ok: true, id: savedId ?? undefined };
 }
 
+const QUOTE_STATUS_LABEL = { draft: "مسودة", sent: "مُرسل", rejected: "مرفوض" } as const;
+
 export async function setQuoteStatus(quoteId: string, status: "draft" | "sent" | "rejected"): Promise<ActionResult> {
-  await requireUser();
+  const user = await requireUser();
   const db = await getDb();
   const [quote] = await db.select().from(quotes).where(eq(quotes.id, quoteId)).limit(1);
   if (!quote) return fail("العرض غير موجود.");
@@ -143,17 +147,21 @@ export async function setQuoteStatus(quoteId: string, status: "draft" | "sent" |
         .where(eq(clients.id, quote.clientId));
     }
   });
+  await audit(actorOf(user), { action: "status", entity: "quote", entityId: quoteId, summary: `نقل العرض ${quote.number} إلى «${QUOTE_STATUS_LABEL[status]}»`, amount: quote.price });
   refresh();
   return { ok: true };
 }
 
 /** قبول العرض: ينشئ مشروعاً بسعره وساعاته وجدول دفعاته، وينقل العميل إلى «فاز». */
 export async function acceptQuote(quoteId: string): Promise<ActionResult> {
-  await requireUser();
+  const user = await requireUser();
   const db = await getDb();
   const [quote] = await db.select().from(quotes).where(eq(quotes.id, quoteId)).limit(1);
   if (!quote) return fail("العرض غير موجود.");
   const projectId = await convertQuoteToProject(db, quote);
+  if (quote.status !== "accepted") {
+    await audit(actorOf(user), { action: "status", entity: "quote", entityId: quoteId, summary: `سجّل قبول العرض ${quote.number} وحوّله إلى مشروع`, amount: quote.price });
+  }
   refresh();
   return { ok: true, id: projectId };
 }
@@ -162,7 +170,7 @@ export async function acceptQuote(quoteId: string): Promise<ActionResult> {
 
 /** ينشئ رابطاً عاماً للعرض (أو يعيد القائم)، ويعلّمه مُرسلاً. */
 export async function createShareLink(quoteId: string): Promise<ActionResult> {
-  await requireUser();
+  const user = await requireUser();
   const db = await getDb();
   const [quote] = await db.select().from(quotes).where(eq(quotes.id, quoteId)).limit(1);
   if (!quote) return fail("العرض غير موجود.");
@@ -178,6 +186,7 @@ export async function createShareLink(quoteId: string): Promise<ActionResult> {
       })
       .where(eq(quotes.id, quoteId));
     if (quote.clientId && quote.status === "draft") await db.update(clients).set({ stage: "proposal" }).where(eq(clients.id, quote.clientId));
+    await audit(actorOf(user), { action: "update", entity: "quote", entityId: quoteId, summary: `أنشأ رابط العميل للعرض ${quote.number}` });
   }
   refresh();
   return { ok: true };
@@ -185,17 +194,19 @@ export async function createShareLink(quoteId: string): Promise<ActionResult> {
 
 /** يوقف الرابط: من يملكه لا يعود يرى العرض. */
 export async function revokeShareLink(quoteId: string): Promise<ActionResult> {
-  await requireUser();
+  const user = await requireUser();
   const db = await getDb();
-  await db.update(quotes).set({ shareToken: null, updatedAt: new Date() }).where(eq(quotes.id, quoteId));
+  const [row] = await db.update(quotes).set({ shareToken: null, updatedAt: new Date() }).where(eq(quotes.id, quoteId)).returning({ number: quotes.number });
+  if (row) await audit(actorOf(user), { action: "update", entity: "quote", entityId: quoteId, summary: `أوقف رابط العميل للعرض ${row.number}` });
   refresh();
   return { ok: true };
 }
 
 export async function deleteQuote(quoteId: string): Promise<ActionResult> {
-  await requireUser();
+  const user = await requireUser();
   const db = await getDb();
-  await db.delete(quotes).where(eq(quotes.id, quoteId));
+  const [row] = await db.delete(quotes).where(eq(quotes.id, quoteId)).returning({ number: quotes.number, title: quotes.title, price: quotes.price });
+  if (row) await audit(actorOf(user), { action: "delete", entity: "quote", entityId: quoteId, summary: `حذف العرض ${row.number} «${row.title}»`, amount: row.price });
   refresh();
   return { ok: true };
 }

@@ -23,6 +23,7 @@ import {
 } from "@/lib/validation";
 import { AiError, aiEnabled } from "../ai/client";
 import { extractReceipt } from "../ai/receipt";
+import { actorOf, audit, sar } from "../core/audit";
 import { CONTRIBUTION_KIND_KEYS, CYCLE_KEYS, METHOD_KEYS, PAYMENT_KIND_KEYS } from "./constants";
 
 /** كل الصفحات تعرض أرقاماً مشتقة من الحركات، فنُبطل الكاش كاملاً بعد أي تعديل. */
@@ -58,6 +59,13 @@ export async function saveExpense(id: string | null, formData: FormData): Promis
       .set({ expenseId })
       .where(and(eq(attachments.id, attachmentId), or(isNull(attachments.expenseId), eq(attachments.expenseId, expenseId))));
   }
+  await audit(actorOf(user), {
+    action: id ? "update" : "create",
+    entity: "expense",
+    entityId: expenseId,
+    summary: `${id ? "عدّل" : "سجّل"} مصروف «${parsed.data.description}»${attachmentId ? " مع إيصاله" : ""}`,
+    amount: parsed.data.amount,
+  });
   refresh();
   return { ok: true };
 }
@@ -124,11 +132,27 @@ export async function uploadReceipt(formData: FormData): Promise<ReceiptUploadRe
 }
 
 export async function deleteExpense(id: string): Promise<ActionResult> {
-  await requireUser();
+  const user = await requireUser();
   const db = await getDb();
+  const [row] = await db.select().from(expenses).where(eq(expenses.id, id)).limit(1);
+  if (!row) return fail("المصروف غير موجود.");
+  // الإيصالات تُفصل ولا تُحذف، فيعيدها التراجع. تصفير تاريخها يمنح التراجع يوماً كاملاً قبل أن ينظّفها رفعٌ لاحق.
+  const files = await db
+    .update(attachments)
+    .set({ expenseId: null, createdAt: new Date() })
+    .where(eq(attachments.expenseId, id))
+    .returning({ id: attachments.id });
   await db.delete(expenses).where(eq(expenses.id, id));
+  const undoId = await audit(actorOf(user), {
+    action: "delete",
+    entity: "expense",
+    entityId: id,
+    summary: `حذف مصروف «${row.description}»`,
+    amount: row.amount,
+    snapshot: { row, attachmentIds: files.map((f) => f.id) },
+  });
   refresh();
-  return { ok: true };
+  return { ok: true, message: `حُذف «${row.description}»`, undoId: undoId ?? undefined };
 }
 
 // ───────────────────────── التكاليف المتكررة ─────────────────────────
@@ -143,20 +167,22 @@ const operatingCostSchema = z.object({
 });
 
 export async function saveOperatingCost(id: string | null, formData: FormData): Promise<ActionResult> {
-  await requireUser();
+  const user = await requireUser();
   const parsed = operatingCostSchema.safeParse(formObject(formData));
   if (!parsed.success) return invalid(parsed.error);
   const db = await getDb();
   if (id) await db.update(operatingCosts).set(parsed.data).where(eq(operatingCosts.id, id));
   else await db.insert(operatingCosts).values(parsed.data);
+  await audit(actorOf(user), { action: id ? "update" : "create", entity: "operating_cost", entityId: id, summary: `${id ? "عدّل" : "أضاف"} البند المتكرر «${parsed.data.name}»`, amount: parsed.data.amount });
   refresh();
   return { ok: true };
 }
 
 export async function deleteOperatingCost(id: string): Promise<ActionResult> {
-  await requireUser();
+  const user = await requireUser();
   const db = await getDb();
-  await db.delete(operatingCosts).where(eq(operatingCosts.id, id));
+  const [row] = await db.delete(operatingCosts).where(eq(operatingCosts.id, id)).returning();
+  if (row) await audit(actorOf(user), { action: "delete", entity: "operating_cost", entityId: id, summary: `حذف البند المتكرر «${row.name}»`, amount: row.amount });
   refresh();
   return { ok: true };
 }
@@ -176,6 +202,7 @@ export async function recordOperatingCost(id: string): Promise<ActionResult> {
     operatingCostId: cost.id,
     createdBy: user.id,
   });
+  await audit(actorOf(user), { action: "create", entity: "expense", summary: `سجّل دفعة البند المتكرر «${cost.name}»`, amount: cost.amount });
   refresh();
   return { ok: true };
 }
@@ -212,18 +239,22 @@ export async function savePayment(id: string | null, formData: FormData): Promis
     if (!project) return fail("المشروع غير موجود.");
     data.clientId = project.clientId;
   }
+  let paymentId = id;
   if (id) await db.update(payments).set(data).where(eq(payments.id, id));
-  else await db.insert(payments).values({ ...data, createdBy: user.id });
+  else [{ id: paymentId }] = await db.insert(payments).values({ ...data, createdBy: user.id }).returning({ id: payments.id });
+  await audit(actorOf(user), { action: id ? "update" : "create", entity: "payment", entityId: paymentId, summary: `${id ? "عدّل" : "سجّل"} دفعة مستلمة`, amount: data.amount });
   refresh();
   return { ok: true };
 }
 
 export async function deletePayment(id: string): Promise<ActionResult> {
-  await requireUser();
+  const user = await requireUser();
   const db = await getDb();
-  await db.delete(payments).where(eq(payments.id, id));
+  const [row] = await db.delete(payments).where(eq(payments.id, id)).returning();
+  if (!row) return fail("الدفعة غير موجودة.");
+  const undoId = await audit(actorOf(user), { action: "delete", entity: "payment", entityId: id, summary: `حذف دفعة مستلمة بتاريخ ${row.date}`, amount: row.amount, snapshot: { row } });
   refresh();
-  return { ok: true };
+  return { ok: true, message: `حُذفت دفعة ${sar(row.amount)}`, undoId: undoId ?? undefined };
 }
 
 // ───────────────────────── تحويلات التسوية ─────────────────────────
@@ -239,21 +270,24 @@ const transferSchema = z
   .refine((v) => v.fromPartnerId !== v.toPartnerId, { message: "اختر طرفين مختلفين.", path: ["toPartnerId"] });
 
 export async function saveTransfer(formData: FormData): Promise<ActionResult> {
-  await requireUser();
+  const user = await requireUser();
   const parsed = transferSchema.safeParse(formObject(formData));
   if (!parsed.success) return invalid(parsed.error);
   const db = await getDb();
-  await db.insert(transfers).values(parsed.data);
+  const [row] = await db.insert(transfers).values(parsed.data).returning({ id: transfers.id });
+  await audit(actorOf(user), { action: "create", entity: "transfer", entityId: row.id, summary: "سجّل تحويل تسوية", amount: parsed.data.amount });
   refresh();
   return { ok: true };
 }
 
 export async function deleteTransfer(id: string): Promise<ActionResult> {
-  await requireUser();
+  const user = await requireUser();
   const db = await getDb();
-  await db.delete(transfers).where(eq(transfers.id, id));
+  const [row] = await db.delete(transfers).where(eq(transfers.id, id)).returning();
+  if (!row) return fail("التحويل غير موجود.");
+  const undoId = await audit(actorOf(user), { action: "delete", entity: "transfer", entityId: id, summary: "حذف تحويل تسوية", amount: row.amount, snapshot: { row } });
   refresh();
-  return { ok: true };
+  return { ok: true, message: `حُذف تحويل ${sar(row.amount)}`, undoId: undoId ?? undefined };
 }
 
 // ───────────────────────── مساهمات المؤسسين ─────────────────────────
@@ -275,14 +309,16 @@ export async function saveContribution(id: string | null, formData: FormData): P
   const db = await getDb();
   if (id) await db.update(contributions).set(parsed.data).where(eq(contributions.id, id));
   else await db.insert(contributions).values({ ...parsed.data, createdBy: user.id });
+  await audit(actorOf(user), { action: id ? "update" : "create", entity: "contribution", entityId: id, summary: `${id ? "عدّل" : "سجّل"} مساهمة «${parsed.data.title}»`, amount: parsed.data.value });
   refresh();
   return { ok: true };
 }
 
 export async function deleteContribution(id: string): Promise<ActionResult> {
-  await requireAdmin();
+  const user = await requireAdmin();
   const db = await getDb();
-  await db.delete(contributions).where(eq(contributions.id, id));
+  const [row] = await db.delete(contributions).where(eq(contributions.id, id)).returning();
+  if (row) await audit(actorOf(user), { action: "delete", entity: "contribution", entityId: id, summary: `حذف مساهمة «${row.title}»`, amount: row.value });
   refresh();
   return { ok: true };
 }

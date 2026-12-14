@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { LogOut, Menu, X } from "lucide-react";
 import { GROUP_LABELS, MODULES, type ModuleGroup } from "@/modules/registry";
+import { FeedbackProvider } from "./feedback";
 import { BrandLogo, cx } from "./ui";
 
 const GROUPS: ModuleGroup[] = ["main", "finance", "work", "system"];
@@ -103,41 +104,43 @@ export function AppShell({
   }, [open]);
 
   return (
-    <div className="min-h-dvh lg:ps-64">
-      {/* Desktop sidebar */}
-      <aside className="no-print fixed inset-y-0 start-0 z-30 hidden w-64 flex-col border-e border-line bg-surface lg:flex">
-        <Brand company={company} />
-        <Nav />
-        <UserBox name={userName} logout={logout} />
-      </aside>
+    <FeedbackProvider>
+      <div className="min-h-dvh lg:ps-64">
+        {/* Desktop sidebar */}
+        <aside className="no-print fixed inset-y-0 start-0 z-30 hidden w-64 flex-col border-e border-line bg-surface lg:flex">
+          <Brand company={company} />
+          <Nav />
+          <UserBox name={userName} logout={logout} />
+        </aside>
 
-      {/* Mobile top bar */}
-      <header className="no-print sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-line bg-surface/95 px-4 backdrop-blur lg:hidden">
-        <button type="button" className="btn btn-ghost btn-icon -ms-1.5" onClick={() => setOpen(true)} aria-label="فتح القائمة">
-          <Menu size={20} />
-        </button>
-        <BrandLogo height={22} />
-        {current && <span className="truncate border-s border-line ps-3 text-sm text-ink-2">{current.label}</span>}
-      </header>
+        {/* Mobile top bar */}
+        <header className="no-print sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-line bg-surface/95 px-4 backdrop-blur lg:hidden">
+          <button type="button" className="btn btn-ghost btn-icon -ms-1.5" onClick={() => setOpen(true)} aria-label="فتح القائمة">
+            <Menu size={20} />
+          </button>
+          <BrandLogo height={22} />
+          {current && <span className="truncate border-s border-line ps-3 text-sm text-ink-2">{current.label}</span>}
+        </header>
 
-      {/* Mobile drawer */}
-      {open && (
-        <div className="no-print fixed inset-0 z-40 lg:hidden">
-          <div className="absolute inset-0 bg-[#111514]/50" onClick={() => setOpen(false)} aria-hidden />
-          <aside className="absolute inset-y-0 start-0 flex w-72 max-w-[85vw] flex-col border-e border-line bg-surface shadow-pop">
-            <div className="relative">
-              <Brand company={company} />
-              <button type="button" className="btn btn-ghost btn-icon absolute inset-y-0 end-3 my-auto size-9 bg-surface" onClick={() => setOpen(false)} aria-label="إغلاق القائمة">
-                <X size={19} />
-              </button>
-            </div>
-            <Nav onNavigate={() => setOpen(false)} />
-            <UserBox name={userName} logout={logout} />
-          </aside>
-        </div>
-      )}
+        {/* Mobile drawer */}
+        {open && (
+          <div className="no-print fixed inset-0 z-40 lg:hidden">
+            <div className="absolute inset-0 bg-[#111514]/50" onClick={() => setOpen(false)} aria-hidden />
+            <aside className="absolute inset-y-0 start-0 flex w-72 max-w-[85vw] flex-col border-e border-line bg-surface shadow-pop">
+              <div className="relative">
+                <Brand company={company} />
+                <button type="button" className="btn btn-ghost btn-icon absolute inset-y-0 end-3 my-auto size-9 bg-surface" onClick={() => setOpen(false)} aria-label="إغلاق القائمة">
+                  <X size={19} />
+                </button>
+              </div>
+              <Nav onNavigate={() => setOpen(false)} />
+              <UserBox name={userName} logout={logout} />
+            </aside>
+          </div>
+        )}
 
-      <main className="mx-auto w-full max-w-[1200px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">{children}</main>
-    </div>
+        <main className="mx-auto w-full max-w-[1200px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">{children}</main>
+      </div>
+    </FeedbackProvider>
   );
 }

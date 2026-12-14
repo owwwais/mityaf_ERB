@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Check, Copy, Eye, Link2, LoaderCircle, MessageCircle, Unlink } from "lucide-react";
+import { useConfirm } from "@/components/feedback";
 import { createShareLink, revokeShareLink } from "../actions";
 
 export type ShareInfo = {
@@ -21,6 +22,7 @@ const when = (iso: string) =>
 /** رابط العرض للعميل: إنشاؤه ونسخه وإرساله بواتساب، ومتى فتحه العميل. */
 export function SharePanel({ quoteId, share, clientName, disabled }: { quoteId: string; share: ShareInfo; clientName: string | null; disabled: boolean }) {
   const router = useRouter();
+  const ask = useConfirm();
   const [pending, startTransition] = useTransition();
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -84,8 +86,9 @@ export function SharePanel({ quoteId, share, clientName, disabled }: { quoteId: 
           type="button"
           className="btn btn-ghost btn-sm"
           disabled={pending}
-          onClick={() => {
-            if (window.confirm("إيقاف الرابط؟ من لديه الرابط لن يرى العرض بعد الآن.")) run(() => revokeShareLink(quoteId));
+          onClick={async () => {
+            const ok = await ask({ title: "إيقاف رابط العرض؟", body: "من لديه الرابط لن يرى العرض بعد الآن. يمكنك إنشاء رابط جديد لاحقاً.", confirmLabel: "إيقاف", danger: true });
+            if (ok) run(() => revokeShareLink(quoteId));
           }}
         >
           <Unlink size={15} /> إيقاف

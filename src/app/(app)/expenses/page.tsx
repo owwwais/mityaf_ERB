@@ -163,7 +163,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
                         <Modal trigger={<Pencil size={15} />} triggerClassName="btn btn-ghost btn-icon text-ink-3" triggerLabel="تعديل" title="تعديل مصروف">
                           <ExpenseForm expense={e} lookups={lookups} />
                         </Modal>
-                        <DeleteButton action={deleteExpense.bind(null, e.id)} confirm={`حذف «${e.description}»؟`} />
+                        <DeleteButton action={deleteExpense.bind(null, e.id)} undoable />
                       </div>
                     </td>
                   </tr>

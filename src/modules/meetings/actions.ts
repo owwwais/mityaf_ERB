@@ -8,6 +8,7 @@ import { weeklyReviews } from "@/db/schema";
 import { requireUser } from "@/lib/auth";
 import { fail, formObject, invalid, zText, zOptionalId, type ActionResult } from "@/lib/validation";
 import type { Priority } from "./schema";
+import { actorOf, audit } from "../core/audit";
 
 const reviewSchema = z.object({
   weekStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "أسبوع غير صالح"),
@@ -39,6 +40,7 @@ export async function saveReview(formData: FormData): Promise<ActionResult> {
     .insert(weeklyReviews)
     .values({ ...values, createdBy: user.id })
     .onConflictDoUpdate({ target: weeklyReviews.weekStart, set: values });
+  await audit(actorOf(user), { action: "update", entity: "review", entityId: parsed.data.weekStart, summary: `حدّث محضر أسبوع ${parsed.data.weekStart}` });
   revalidatePath("/meetings");
   revalidatePath("/");
   return { ok: true, message: "حُفظ محضر الأسبوع." };
@@ -46,7 +48,7 @@ export async function saveReview(formData: FormData): Promise<ActionResult> {
 
 /** يعلّم أولوية من أسبوع سابق كمنجزة أو غير منجزة. */
 export async function togglePriority(reviewId: string, index: number): Promise<ActionResult> {
-  await requireUser();
+  await requireUser(); // تبديل حالة أولوية لا يُسجَّل: تغيير صغير ومتكرر.
   const db = await getDb();
   const [review] = await db.select().from(weeklyReviews).where(eq(weeklyReviews.id, reviewId)).limit(1);
   if (!review || !review.priorities[index]) return fail("الأولوية غير موجودة.");

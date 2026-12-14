@@ -76,7 +76,7 @@ export const zCheckbox = z.preprocess((v) => v === "on" || v === "true" || v ===
 // ── نتيجة الإجراءات ──
 
 export type ActionResult =
-  | { ok: true; message?: string; id?: string }
+  | { ok: true; message?: string; id?: string; /** رقم سجل الحذف في سجل النشاط، للتراجع عنه. */ undoId?: string }
   | { ok: false; message: string; fieldErrors?: Record<string, string> };
 
 export function invalid(error: z.ZodError): ActionResult {

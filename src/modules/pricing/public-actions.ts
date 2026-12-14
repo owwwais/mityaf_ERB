@@ -11,6 +11,7 @@ import { todayISO } from "@/lib/format";
 import { fail, formObject, invalid, type ActionResult } from "@/lib/validation";
 import { convertQuoteToProject } from "./convert";
 import { TOKEN_PATTERN } from "./public";
+import { audit } from "../core/audit";
 
 /** يُستدعى من المتصفح بعد تحميل الصفحة، فلا تحتسب معاينات الروابط الآلية (واتساب وغيره). */
 export async function markQuoteViewed(token: string): Promise<void> {
@@ -45,6 +46,10 @@ export async function acceptQuoteByToken(token: string, formData: FormData): Pro
   if (quote.validUntil && quote.validUntil < todayISO()) return fail("انتهت صلاحية هذا العرض. تواصل معنا لتحديثه.");
 
   await convertQuoteToProject(db, quote, { name: parsed.data.name, note: parsed.data.note });
+  await audit(
+    { id: null, name: `${parsed.data.name} (العميل)` },
+    { action: "status", entity: "quote", entityId: quote.id, summary: `قبِل العميل العرض ${quote.number} من الرابط`, amount: quote.price },
+  );
   revalidatePath("/", "layout");
   return { ok: true, message: "تم. وصلنا قبولك وسنتواصل معك لبدء العمل." };
 }

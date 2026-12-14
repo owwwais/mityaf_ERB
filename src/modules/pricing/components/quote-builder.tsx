@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useConfirm } from "@/components/feedback";
 import { useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
 import { Check, ExternalLink, LoaderCircle, Plus, Printer, RotateCcw, Send, X } from "lucide-react";
 import type { Option } from "@/components/form";
@@ -207,6 +208,7 @@ function PriceLadder({ result, minMarginPct, onPick }: { result: QuoteResult; mi
 // ───────────────────────── الحاسبة ─────────────────────────
 
 export function QuoteBuilder({ quoteId, number, status = "draft", projectId, initial, model, rules, workload, partners, clients, services, share, aiEnabled = false }: Props) {
+  const ask = useConfirm();
   const router = useRouter();
   const [draft, setDraft] = useState<QuoteDraft>(initial);
   const [saved, setSaved] = useState(() => JSON.stringify(initial));
@@ -296,8 +298,13 @@ export function QuoteBuilder({ quoteId, number, status = "draft", projectId, ini
     });
   }
 
-  function accept() {
-    if (!window.confirm("قبول العرض ينشئ مشروعاً بسعره وساعاته وينقل العميل إلى «فاز». متابعة؟")) return;
+  async function accept() {
+    const ok = await ask({
+      title: "تسجيل قبول العميل؟",
+      body: "ينشئ مشروعاً بسعر العرض وساعاته وجدول دفعاته، وينقل العميل إلى «فاز».",
+      confirmLabel: "قبول وإنشاء المشروع",
+    });
+    if (!ok) return;
     startTransition(async () => {
       const res = await acceptQuote(quoteId!);
       if (!res.ok) return setMessage({ ok: false, text: res.message });
