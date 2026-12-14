@@ -1,4 +1,5 @@
 import { requireUser } from "@/lib/auth";
+import { aiEnabled } from "../ai/client";
 import { todayISO } from "@/lib/format";
 import { listPartners, partnerOptions } from "../core/queries";
 import { clientOptions } from "../crm/queries";
@@ -22,5 +23,6 @@ export async function getFormLookups(opts: { withClients?: boolean } = {}): Prom
     clients,
     myPartnerId: user.partnerId,
     today: todayISO(),
+    aiEnabled: aiEnabled(),
   };
 }

@@ -1,3 +1,4 @@
+import { ReceiptScanner } from "./receipt-scanner";
 import { ActionForm, CheckboxField, DateField, NumberField, SelectField, TextAreaField, TextField, type Option } from "@/components/form";
 import { saveContribution, saveExpense, saveOperatingCost, savePayment, saveTransfer } from "../actions";
 import { CONTRIBUTION_KINDS, CYCLES, METHODS, PAYMENT_KINDS, TREASURY_LABEL, toOptions } from "../constants";
@@ -12,6 +13,8 @@ export type FormLookups = {
   /** شريك المستخدم الحالي: الافتراضي لمن دفع أو استلم. */
   myPartnerId: string | null;
   today: string;
+  /** قراءة الإيصالات بالذكاء الاصطناعي مفعّلة على الخادم. */
+  aiEnabled: boolean;
 };
 
 type ExpenseValues = {
@@ -25,11 +28,15 @@ type ExpenseValues = {
   paidBy: string | null;
   method: string;
   notes: string;
+  attachmentId?: string | null;
 };
 
 export function ExpenseForm({ expense, lookups, projectId }: { expense?: ExpenseValues; lookups: FormLookups; projectId?: string }) {
   return (
     <ActionForm action={saveExpense.bind(null, expense?.id ?? null)} submitLabel={expense ? "حفظ التعديل" : "تسجيل المصروف"} className="grid gap-4 sm:grid-cols-2">
+      <div className="sm:col-span-2">
+        <ReceiptScanner aiEnabled={lookups.aiEnabled} editing={!!expense} existingId={expense?.attachmentId} />
+      </div>
       <NumberField label="المبلغ" name="amount" suffix="ر.س" defaultValue={expense?.amount} autoFocus={!expense} required />
       <DateField label="التاريخ" name="date" defaultValue={expense?.date ?? lookups.today} max={lookups.today} required />
       <TextField label="الوصف" name="description" defaultValue={expense?.description} placeholder="مثال: تجديد الاستضافة" className="sm:col-span-2" required />

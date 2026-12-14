@@ -1,5 +1,5 @@
 import { boolean, date, index, integer, pgTable, text, uuid } from "drizzle-orm/pg-core";
-import { createdAt, id, money } from "../../db/columns";
+import { bytea, createdAt, id, money } from "../../db/columns";
 import { partners, users } from "../core/schema";
 import { clients } from "../crm/schema";
 import { installments, projects } from "../projects/schema";
@@ -101,6 +101,25 @@ export const contributions = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("contributions_partner_idx").on(t.partnerId)],
+);
+
+/**
+ * مرفقات المصروفات (صورة الإيصال أو ملف PDF). تُحفظ في القاعدة نفسها لتعمل بلا خدمة تخزين إضافية؛
+ * الصور تُصغَّر في المتصفح قبل الرفع. مرفق بلا مصروف = رُفع ولم يُحفظ المصروف بعد.
+ */
+export const attachments = pgTable(
+  "attachments",
+  {
+    id: id(),
+    expenseId: uuid().references(() => expenses.id, { onDelete: "cascade" }),
+    fileName: text().notNull().default(""),
+    mimeType: text().notNull(),
+    size: integer().notNull(),
+    data: bytea().notNull(),
+    createdBy: uuid().references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("attachments_expense_idx").on(t.expenseId)],
 );
 
 export type Contribution = typeof contributions.$inferSelect;

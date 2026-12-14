@@ -5,10 +5,12 @@ import { revalidatePath } from "next/cache";
 import { eq, like } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, type DB, type Tx } from "@/db";
-import { clients, quotes } from "@/db/schema";
+import { clients, quotes, services } from "@/db/schema";
 import { requireUser } from "@/lib/auth";
 import { todayISO } from "@/lib/format";
 import { fail, invalid, type ActionResult } from "@/lib/validation";
+import { AiError } from "../ai/client";
+import { analyzeScope, type ScopeAnalysis } from "../ai/scope";
 import { convertQuoteToProject } from "./convert";
 import { computeQuote } from "./engine";
 import { getPricingContext } from "./queries";
@@ -196,4 +198,25 @@ export async function deleteQuote(quoteId: string): Promise<ActionResult> {
   await db.delete(quotes).where(eq(quotes.id, quoteId));
   refresh();
   return { ok: true };
+}
+
+// ───────────────────────── محلل النطاق ─────────────────────────
+
+/** يحوّل ملاحظات جلسة التشخيص إلى بنود وساعات ومعايير قبول وأسئلة، ليراجعها الشريكان قبل التطبيق. */
+export async function analyzeScopeAction(notes: string, serviceId: string | null): Promise<{ ok: true; analysis: ScopeAnalysis } | { ok: false; message: string }> {
+  await requireUser();
+  const text = typeof notes === "string" ? notes.trim() : "";
+  if (text.length < 40) return { ok: false, message: "الصق ملاحظات أوفى: سطرين على الأقل عمّا قاله العميل." };
+  if (text.length > 20_000) return { ok: false, message: "الملاحظات أطول من 20 ألف حرف. اختصرها أو قسّمها." };
+  const db = await getDb();
+  const catalog = await db.select({ id: services.id, name: services.name, kind: services.kind, typicalHours: services.typicalHours, active: services.active }).from(services);
+  const list = catalog
+    .filter((x) => x.active)
+    .map((x) => `${x.name}${x.kind === "product" ? " (منصة جاهزة)" : ""}${x.typicalHours > 0 ? ` — عادةً ${x.typicalHours} ساعة` : ""}`);
+  try {
+    const analysis = await analyzeScope(text, { services: list, serviceName: catalog.find((x) => x.id === serviceId)?.name ?? null });
+    return { ok: true, analysis };
+  } catch (error) {
+    return { ok: false, message: error instanceof AiError ? error.message : "تعذّر تحليل الملاحظات. حاول مرة أخرى." };
+  }
 }

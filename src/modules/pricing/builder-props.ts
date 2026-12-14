@@ -1,4 +1,5 @@
 import { addDays, todayISO } from "@/lib/format";
+import { aiEnabled } from "../ai/client";
 import { partnerOptions } from "../core/queries";
 import { clientOptions } from "../crm/queries";
 import type { QuoteDraft } from "./components/quote-builder";
@@ -32,6 +33,7 @@ export async function getBuilderProps() {
     workload,
     partners: partnerOptions(partners),
     clients,
+    aiEnabled: aiEnabled(),
     services: services.map((s) => ({ id: s.id, name: s.name, kind: s.kind, baseValue: s.baseValue, typicalHours: s.typicalHours })),
   };
 }

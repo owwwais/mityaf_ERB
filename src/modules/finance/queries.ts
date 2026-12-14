@@ -105,6 +105,7 @@ export async function listExpenses(filter: ExpenseFilter = {}, limit = 500) {
       paidBy: expenses.paidBy,
       paidByName: partners.name,
       operatingCostId: expenses.operatingCostId,
+      attachmentId: sql<string | null>`(select a.id from attachments a where a.expense_id = ${expenses.id} order by a.created_at desc limit 1)`,
     })
     .from(expenses)
     .leftJoin(expenseCategories, eq(expenses.categoryId, expenseCategories.id))

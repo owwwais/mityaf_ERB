@@ -11,6 +11,8 @@ import { parseNumber } from "@/lib/validation";
 import { acceptQuote, saveQuote, setQuoteStatus, type QuotePayload } from "../actions";
 import { clientBreakdown, computeQuote, type CostModel, type PricingRules, type QuoteInput, type QuoteResult, type Workload } from "../engine";
 import { QUOTE_STATUSES, RISK_OPTIONS, URGENCY_OPTIONS, type QuoteStatus } from "../model";
+import type { ScopeAnalysis } from "../../ai/scope";
+import { ScopeAssistant } from "./scope-assistant";
 import { SharePanel, type ShareInfo } from "./share-panel";
 
 type ServiceOption = { id: string; name: string; kind: string; baseValue: number; typicalHours: number };
@@ -30,6 +32,7 @@ type Props = {
   clients: Option[];
   services: ServiceOption[];
   share?: ShareInfo;
+  aiEnabled?: boolean;
 };
 
 // ───────────────────────── حقول صغيرة ─────────────────────────
@@ -203,7 +206,7 @@ function PriceLadder({ result, minMarginPct, onPick }: { result: QuoteResult; mi
 
 // ───────────────────────── الحاسبة ─────────────────────────
 
-export function QuoteBuilder({ quoteId, number, status = "draft", projectId, initial, model, rules, workload, partners, clients, services, share }: Props) {
+export function QuoteBuilder({ quoteId, number, status = "draft", projectId, initial, model, rules, workload, partners, clients, services, share, aiEnabled = false }: Props) {
   const router = useRouter();
   const [draft, setDraft] = useState<QuoteDraft>(initial);
   const [saved, setSaved] = useState(() => JSON.stringify(initial));
@@ -226,6 +229,32 @@ export function QuoteBuilder({ quoteId, number, status = "draft", projectId, ini
     patchInputs({ items: inputs.items.map((item, idx) => (idx === i ? { ...item, ...p } : item)) });
   const setCost = (i: number, p: Partial<QuoteInput["directCosts"][number]>) =>
     patchInputs({ directCosts: inputs.directCosts.map((c, idx) => (idx === i ? { ...c, ...p } : c)) });
+
+  /** يطبّق تحليل ملاحظات الجلسة: يضيف البنود، ويكمّل النطاق، وينقل الأسئلة إلى الملاحظات الداخلية. */
+  function applyScope(a: ScopeAnalysis) {
+    const bullets = (lines: string[]) => lines.map((l) => `- ${l}`).join("\n");
+    const join = (old: string, lines: string[]) => [old.trim(), bullets(lines)].filter(Boolean).join("\n");
+    const notesAdd = [
+      a.problem ? `المشكلة كما أكدها العميل: ${a.problem}` : "",
+      a.assumptions.length ? `افتراضاتنا:\n${bullets(a.assumptions)}` : "",
+      a.questions.length ? `أسئلة قبل اعتماد السعر:\n${bullets(a.questions)}` : "",
+      a.deferred.length ? `مؤجل لمرحلة لاحقة:\n${bullets(a.deferred)}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+    setDraft((d) => {
+      const kept = d.inputs.items.filter((i) => i.title.trim() || i.hours > 0);
+      const added = a.items.map((i) => ({ title: i.title, hours: i.hours, partnerId: null, acceptance: i.acceptance }));
+      return {
+        ...d,
+        title: d.title || a.title,
+        scopeIncluded: join(d.scopeIncluded, a.included),
+        scopeExcluded: join(d.scopeExcluded, a.excluded),
+        notes: [d.notes.trim(), notesAdd].filter(Boolean).join("\n\n"),
+        inputs: { ...d.inputs, riskPct: a.clarity === "clear" ? 10 : a.clarity === "medium" ? 20 : 35, items: [...kept, ...added] },
+      };
+    });
+  }
 
   function pickService(id: string) {
     const service = services.find((s) => s.id === id);
@@ -339,6 +368,10 @@ export function QuoteBuilder({ quoteId, number, status = "draft", projectId, ini
         </Section>
 
         <Section step={2} title="حجم العمل" hint="فكّك المشروع إلى بنود وقدّر ساعات كل بند. من ينفّذ البند يحدد تكلفة ساعته.">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-sm bg-surface-2 px-3 py-2">
+            <span className="text-[13px] text-ink-2">عندك ملاحظات جلسة التشخيص؟ حوّلها إلى بنود وساعات ومعايير قبول.</span>
+            <ScopeAssistant aiEnabled={aiEnabled} serviceId={draft.serviceId} onApply={applyScope} />
+          </div>
           <div className="space-y-3">
             {inputs.items.map((item, i) => (
               <div key={i} className="space-y-1.5">

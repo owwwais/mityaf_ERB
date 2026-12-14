@@ -1,10 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull, lt, or } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
-import { contributions, expenses, installments, operatingCosts, payments, projects, transfers } from "@/db/schema";
+import { attachments, contributions, expenseCategories, expenses, installments, operatingCosts, payments, projects, transfers } from "@/db/schema";
 import { requireAdmin, requireUser } from "@/lib/auth";
 import { todayISO } from "@/lib/format";
 import {
@@ -21,6 +21,8 @@ import {
   zText,
   type ActionResult,
 } from "@/lib/validation";
+import { AiError, aiEnabled } from "../ai/client";
+import { extractReceipt } from "../ai/receipt";
 import { CONTRIBUTION_KIND_KEYS, CYCLE_KEYS, METHOD_KEYS, PAYMENT_KIND_KEYS } from "./constants";
 
 /** كل الصفحات تعرض أرقاماً مشتقة من الحركات، فنُبطل الكاش كاملاً بعد أي تعديل. */
@@ -44,11 +46,81 @@ export async function saveExpense(id: string | null, formData: FormData): Promis
   const user = await requireUser();
   const parsed = expenseSchema.safeParse(formObject(formData));
   if (!parsed.success) return invalid(parsed.error);
+  const attachmentId = zOptionalId.safeParse(formData.get("attachmentId")).data ?? null;
   const db = await getDb();
+  let expenseId = id;
   if (id) await db.update(expenses).set(parsed.data).where(eq(expenses.id, id));
-  else await db.insert(expenses).values({ ...parsed.data, createdBy: user.id });
+  else [{ id: expenseId }] = await db.insert(expenses).values({ ...parsed.data, createdBy: user.id }).returning({ id: expenses.id });
+  if (attachmentId && expenseId) {
+    // يُربط المرفق المرفوع للتو فقط، لا مرفق مصروف آخر.
+    await db
+      .update(attachments)
+      .set({ expenseId })
+      .where(and(eq(attachments.id, attachmentId), or(isNull(attachments.expenseId), eq(attachments.expenseId, expenseId))));
+  }
   refresh();
   return { ok: true };
+}
+
+// ───────────────────────── الإيصالات ─────────────────────────
+
+const RECEIPT_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "application/pdf"]);
+const RECEIPT_MAX_BYTES = 4.5 * 1024 * 1024;
+
+export type ReceiptExtracted = {
+  amount: number | null;
+  date: string | null;
+  vendor: string | null;
+  description: string;
+  categoryId: string | null;
+  currency: string | null;
+  note: string | null;
+};
+
+export type ReceiptUploadResult =
+  | { ok: true; attachmentId: string; extracted: ReceiptExtracted | null; aiMessage?: string }
+  | { ok: false; message: string };
+
+/** يحفظ صورة الإيصال، ويقرؤها بالذكاء الاصطناعي إن كان مفعّلاً ليقترح حقول المصروف. */
+export async function uploadReceipt(formData: FormData): Promise<ReceiptUploadResult> {
+  const user = await requireUser();
+  const file = formData.get("file");
+  if (!(file instanceof File) || file.size === 0) return { ok: false, message: "اختر صورة الإيصال أو ملف PDF." };
+  if (!RECEIPT_TYPES.has(file.type)) return { ok: false, message: "الصيغة غير مدعومة. استخدم صورة JPG أو PNG أو ملف PDF." };
+  if (file.size > RECEIPT_MAX_BYTES) return { ok: false, message: "الملف أكبر من 4.5 ميجابايت." };
+
+  const db = await getDb();
+  const data = Buffer.from(await file.arrayBuffer());
+  // مرفقات رُفعت ولم يُحفظ مصروفها خلال يوم تُحذف.
+  await db.delete(attachments).where(and(isNull(attachments.expenseId), lt(attachments.createdAt, new Date(Date.now() - 86_400_000))));
+  const [row] = await db
+    .insert(attachments)
+    .values({ fileName: file.name.slice(0, 200), mimeType: file.type, size: file.size, data, createdBy: user.id })
+    .returning({ id: attachments.id });
+
+  if (!aiEnabled()) return { ok: true, attachmentId: row.id, extracted: null };
+  try {
+    const categories = await db.select({ id: expenseCategories.id, name: expenseCategories.name }).from(expenseCategories);
+    const r = await extractReceipt({ data: data.toString("base64"), mediaType: file.type }, categories.map((c) => c.name));
+    if (!r.is_receipt) return { ok: true, attachmentId: row.id, extracted: null, aiMessage: "لا تبدو الصورة إيصالاً. حُفظت مرفقاً، وأكمل الحقول بنفسك." };
+    const today = todayISO();
+    return {
+      ok: true,
+      attachmentId: row.id,
+      extracted: {
+        amount: r.total != null && r.total > 0 ? Math.round(r.total * 100) / 100 : null,
+        date: r.date && /^\d{4}-\d{2}-\d{2}$/.test(r.date) && r.date <= today ? r.date : null,
+        vendor: r.vendor?.trim() || null,
+        description: r.description.trim(),
+        categoryId: categories.find((c) => c.name === r.category)?.id ?? null,
+        currency: r.currency?.trim().toUpperCase() || null,
+        note: r.note?.trim() || null,
+      },
+    };
+  } catch (error) {
+    const message = error instanceof AiError ? error.message : "تعذّرت قراءة الإيصال آلياً.";
+    return { ok: true, attachmentId: row.id, extracted: null, aiMessage: `${message} حُفظ الإيصال مرفقاً، وأكمل الحقول بنفسك.` };
+  }
 }
 
 export async function deleteExpense(id: string): Promise<ActionResult> {

@@ -43,6 +43,13 @@
       "when": 1797263776996,
       "tag": "0005_quote_share_links",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797264106092,
+      "tag": "0006_expense_attachments",
+      "breakpoints": true
     }
   ]
 }

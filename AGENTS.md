@@ -11,8 +11,9 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 ## Mityaf ERP conventions
 
 - Modular monolith: each domain lives in `src/modules/<name>/` (`schema.ts`, `queries.ts`, `actions.ts`, `components/`). Navigation comes only from `src/modules/registry.ts`.
-- Every query and Server Action starts with `requireUser()` (or `requireAdmin()`); pages are never the only auth check.
-- Money logic is pure and unit-tested: `src/modules/pricing/engine.ts`, `src/modules/finance/distribution.ts`, `src/modules/finance/settlement.ts`. Change the tests with the logic and run `npm test`.
+- Every query and Server Action starts with `requireUser()` (or `requireAdmin()`); pages are never the only auth check. The one deliberate exception is the client quote link: `src/modules/pricing/public.ts` and `public-actions.ts`, where the random share token is the only credential and only client-safe fields leave the server. Keep internal logic such as `convertQuoteToProject` in plain (non-`"use server"`) modules so it is never callable from the browser.
+- Money logic is pure and unit-tested: `src/modules/pricing/engine.ts` (including `clientBreakdown`), `src/modules/finance/{distribution,settlement,contributions}.ts`, `src/modules/projects/installments.ts`, `src/modules/subscriptions/billing.ts`. Change the tests with the logic and run `npm test`.
+- AI features (`src/modules/ai/`) are optional: everything must work without `ANTHROPIC_API_KEY`, and AI output is a suggestion the user reviews, never a saved fact.
 - Schema changes: edit the module's `schema.ts`, then `npm run db:generate`. Never hand-edit files in `drizzle/`.
 - The database is Postgres everywhere: PGlite locally (no `DATABASE_URL`), any hosted Postgres otherwise. Do not add driver-specific SQL.
 - UI is Arabic RTL. Use logical Tailwind utilities (`ps-`, `me-`, `start-`), format numbers and dates through `src/lib/format.ts`, and parse user-typed numbers through `src/lib/validation.ts` (Arabic digits are accepted).

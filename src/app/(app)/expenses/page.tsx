@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Pencil, Plus, Receipt, Repeat } from "lucide-react";
+import { Paperclip, Pencil, Plus, Receipt, Repeat } from "lucide-react";
 import { Meter, type MeterStatus } from "@/components/charts";
 import { MonthNav, SearchFilter, SelectFilter } from "@/components/filters";
 import { ActionButton, DeleteButton } from "@/components/form";
@@ -143,6 +143,11 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
                     <td className="md:min-w-44">
                       <span className="font-medium">{e.description}</span>
                       {e.operatingCostId && <Repeat size={13} className="ms-1.5 inline text-ink-3" aria-label="بند متكرر" />}
+                      {e.attachmentId && (
+                        <a href={`/attachments/${e.attachmentId}`} target="_blank" rel="noreferrer" className="ms-1.5 inline-flex text-ink-3 hover:text-ink" aria-label="عرض الإيصال" title="عرض الإيصال">
+                          <Paperclip size={13} />
+                        </a>
+                      )}
                       {e.vendor && <span className="block text-xs text-ink-3">{e.vendor}</span>}
                       {/* على الجوال: الأعمدة المخفية تُختصر في سطر واحد */}
                       <span className="mt-0.5 block text-xs leading-relaxed text-ink-3 md:hidden">
