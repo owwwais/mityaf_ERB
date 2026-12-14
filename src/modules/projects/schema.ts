@@ -1,4 +1,4 @@
-import { date, index, integer, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { boolean, date, index, integer, pgTable, text, uuid } from "drizzle-orm/pg-core";
 import { createdAt, hours, id, money } from "../../db/columns";
 import { partners } from "../core/schema";
 import { clients } from "../crm/schema";
@@ -19,6 +19,10 @@ export const projects = pgTable("projects", {
   estimatedHours: hours().notNull().default(0),
   startDate: date({ mode: "string" }),
   dueDate: date({ mode: "string" }),
+  /** تاريخ التسليم الفعلي: يُملأ عند تعليم المشروع مُسلَّماً، ويُقارن بموعد التسليم. */
+  deliveredAt: date({ mode: "string" }),
+  /** مبني على منتج جاهز لدينا: يقارَن بمثيله من الصفر في لوحة الفرضيات. */
+  basedOnProduct: boolean().notNull().default(false),
   notes: text().notNull().default(""),
   createdAt: createdAt(),
 });

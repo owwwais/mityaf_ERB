@@ -7,6 +7,12 @@ import { ACTIVITY_KINDS, SOURCES, STAGES } from "../constants";
 const stageOptions = Object.entries(STAGES).map(([value, s]) => ({ value, label: s.label }));
 const sourceOptions = Object.entries(SOURCES).map(([value, label]) => ({ value, label }));
 const kindOptions = Object.entries(ACTIVITY_KINDS).map(([value, label]) => ({ value, label }));
+const YES_NO = [
+  { value: "", label: "— لم يُسأل —" },
+  { value: "yes", label: "نعم" },
+  { value: "no", label: "لا" },
+];
+const yesNo = (v: boolean | null | undefined) => (v == null ? "" : v ? "yes" : "no");
 
 export function ClientForm({ client, owners = [] }: { client?: Client; owners?: Option[] }) {
   return (
@@ -32,6 +38,12 @@ export function ClientForm({ client, owners = [] }: { client?: Client; owners?: 
       <DateField label="موعد المتابعة" name="followUpDate" defaultValue={client?.followUpDate ?? ""} />
       {owners.length > 0 && <SelectField label="المسؤول عن المتابعة" name="ownerId" options={owners} placeholder="— بلا مسؤول —" defaultValue={client?.ownerId ?? ""} />}
       <TextAreaField label="ملاحظات" name="notes" defaultValue={client?.notes} rows={2} className="sm:col-span-2" />
+      <p className="border-t border-line pt-4 text-sm font-semibold sm:col-span-2">
+        مقابلة الاكتشاف <span className="font-normal text-ink-3">· تغذّي لوحة الفرضيات في «الخطة»</span>
+      </p>
+      <DateField label="تاريخ المقابلة" name="interviewedAt" defaultValue={client?.interviewedAt ?? ""} max={todayISO()} />
+      <SelectField label="هل طريقته الحالية تكلفه وقتاً أو مالاً؟" name="painConfirmed" options={YES_NO} defaultValue={yesNo(client?.painConfirmed)} />
+      <SelectField label="هل يحتاج فاتورة ضريبية؟" name="needsTaxInvoice" options={YES_NO} defaultValue={yesNo(client?.needsTaxInvoice)} />
     </ActionForm>
   );
 }

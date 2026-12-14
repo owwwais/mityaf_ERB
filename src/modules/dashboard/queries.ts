@@ -1,15 +1,17 @@
-import { gte } from "drizzle-orm";
+import { and, count, gte, isNotNull } from "drizzle-orm";
 import { getDb } from "@/db";
 import { sumOf } from "@/db/helpers";
-import { timeLogs } from "@/db/schema";
+import { clients as clientsTable, timeLogs } from "@/db/schema";
 import { requireUser } from "@/lib/auth";
-import { addDays, currentMonth, days, lastMonths, monthRange, todayISO, weekStart } from "@/lib/format";
+import { addDays, currentMonth, dateShort, days, lastMonths, monthRange, todayISO, weekStart } from "@/lib/format";
 import { getSettings, listPartners } from "../core/queries";
 import { stageMeta } from "../crm/constants";
 import { listClients } from "../crm/queries";
 import { listTickets } from "../support/queries";
 import { approvalInbox, currentPartnerLoads } from "../governance/queries";
+import { currentPhaseGoals } from "../plan/queries";
 import {
+  cashForecast,
   expensesByCategory,
   getSettlement,
   listExpenses,
@@ -27,7 +29,7 @@ import { listProjects, scheduleOverview } from "../projects/queries";
 import { subscriptionSummary } from "../subscriptions/queries";
 
 /** أهداف لوحة المؤشرات الأسبوعية كما في خطة الـ90 يوماً. */
-export const WEEKLY_TARGETS = { newLeads: 5, quotesSent: 2, payingClients90d: 2, conversionPct: 30 };
+export const WEEKLY_TARGETS = { interviews: 3, newLeads: 5, quotesSent: 2, payingClients90d: 2, conversionPct: 30 };
 
 export type DashboardAlert = { level: "danger" | "warning" | "info"; title: string; detail?: string; href: string };
 
@@ -41,7 +43,7 @@ export async function getDashboard() {
   const week = weekStart(today);
   const ninetyDaysAgo = addDays(today, -90);
 
-  const [settings, partners, series, categories, projects, clients, quotes, { settlement }, costs, recorded, concentration, recentExpenses, recentPayments, [weekHours], schedules, thisWeekReview, subs, support, approvals, loads] =
+  const [settings, partners, series, categories, projects, clients, quotes, { settlement }, costs, recorded, concentration, recentExpenses, recentPayments, [weekHours], schedules, thisWeekReview, subs, support, approvals, loads, cash, phase, [interviews]] =
     await Promise.all([
       getSettings(),
       listPartners(),
@@ -63,6 +65,9 @@ export async function getDashboard() {
       listTickets(),
       approvalInbox(),
       currentPartnerLoads(),
+      cashForecast(),
+      currentPhaseGoals(),
+      db.select({ n: count() }).from(clientsTable).where(and(isNotNull(clientsTable.interviewedAt), gte(clientsTable.interviewedAt, week))),
     ]);
 
   const current = series[series.length - 1];
@@ -82,6 +87,7 @@ export async function getDashboard() {
   const nonDraft = quotes.filter((q) => q.status !== "draft");
   const accepted = quotes.filter((q) => q.status === "accepted").length;
   const kpis = {
+    interviews: interviews?.n ?? 0,
     newLeads: clients.filter((c) => c.createdAt >= weekStartDate).length,
     quotesSent: nonDraft.filter((q) => q.createdAt >= weekStartDate).length,
     payingClients90d: concentration.filter((c) => c.key !== "none" && c.value > 0).length,
@@ -116,6 +122,19 @@ export async function getDashboard() {
       title: `قبِل ${q.acceptedByName} عرض «${q.title}» من الرابط`,
       detail: "أُنشئ المشروع وجدول دفعاته. تابع الدفعة المقدمة.",
       href: q.projectId ? `/projects/${q.projectId}` : "/pricing",
+    });
+  }
+
+  // السيولة: نزول الرصيد المؤكد تحت الصفر خلال الأسابيع القادمة.
+  const forecast = cash.forecast;
+  if (forecast.firstNegative != null) {
+    const w = forecast.weeks[forecast.firstNegative];
+    const covered = forecast.weeks.every((x) => x.balanceWithUpside >= 0);
+    alerts.push({
+      level: covered ? "warning" : "danger",
+      title: `الرصيد المتوقع ينزل تحت الصفر ${w.index === 0 ? "هذا الأسبوع" : `أسبوع ${dateShort(w.start)}`}: ${fmt(w.balance)} ${settings.currency}`,
+      detail: covered ? "يتغطى إن حُصّلت المتأخرات أو قُبلت العروض المرسلة." : "حتى مع المتأخرات والعروض المرسلة. أجّلوا مصروفاً أو قدّموا موعد دفعة.",
+      href: "/cash",
     });
   }
 
@@ -268,6 +287,8 @@ export async function getDashboard() {
     loads,
     activity,
     mrr: subs.mrr,
+    cash: { end: forecast.endBalance, endWithUpside: forecast.endBalanceWithUpside, lowest: forecast.lowest.balance, lowestWeek: forecast.weeks[forecast.lowest.weekIndex].start, endDate: forecast.end, overdue: forecast.totals.overdue },
+    phase,
     isEmpty: !projects.length && !clients.length && !recentExpenses.length && !recentPayments.length,
   };
 }

@@ -30,6 +30,8 @@ export async function listProjects() {
         estimatedHours: projects.estimatedHours,
         startDate: projects.startDate,
         dueDate: projects.dueDate,
+        deliveredAt: projects.deliveredAt,
+        basedOnProduct: projects.basedOnProduct,
         notes: projects.notes,
         createdAt: projects.createdAt,
       })

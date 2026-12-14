@@ -7,7 +7,7 @@ import { getDb } from "@/db";
 import { clientActivities, clients, partners } from "@/db/schema";
 import { requireUser } from "@/lib/auth";
 import { todayISO } from "@/lib/format";
-import { fail, formObject, invalid, zChoice, zDate, zNumberOr, zOptionalDate, zOptionalId, zRequiredText, zText, type ActionResult } from "@/lib/validation";
+import { fail, formObject, invalid, zChoice, zDate, zNumberOr, zOptionalDate, zOptionalId, zRequiredText, zText, type ActionResult, zYesNo } from "@/lib/validation";
 import { ACTIVITY_KIND_KEYS, ACTIVITY_KINDS, SOURCE_KEYS, STAGE_KEYS, STAGES, type Stage } from "./constants";
 import { findExisting, matchOwner, type ImportedClient } from "./import";
 import { actorOf, audit, sar } from "../core/audit";
@@ -27,12 +27,18 @@ const clientSchema = z.object({
   followUpDate: zOptionalDate,
   notes: zText(2000),
   ownerId: zOptionalId,
+  interviewedAt: zOptionalDate,
+  painConfirmed: zYesNo,
+  needsTaxInvoice: zYesNo,
 });
 
 export async function saveClient(id: string | null, formData: FormData): Promise<ActionResult> {
   const user = await requireUser();
   const parsed = clientSchema.safeParse(formObject(formData));
   if (!parsed.success) return invalid(parsed.error);
+  if (parsed.data.interviewedAt && parsed.data.interviewedAt > todayISO()) {
+    return { ok: false, message: "تاريخ المقابلة في المستقبل.", fieldErrors: { interviewedAt: "سجّل المقابلة بعد حدوثها." } };
+  }
   const db = await getDb();
   let savedId = id;
   if (id) await db.update(clients).set(parsed.data).where(eq(clients.id, id));

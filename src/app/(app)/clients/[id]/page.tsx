@@ -199,6 +199,20 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
                 <p className="text-sm leading-relaxed text-ink-2">{client.need}</p>
               </div>
             )}
+            {(client.interviewedAt || client.painConfirmed != null || client.needsTaxInvoice != null) && (
+              <div className="mt-4 border-t border-line pt-3">
+                <p className="eyebrow mb-1">
+                  <Link href="/plan" className="hover:underline">
+                    مقابلة الاكتشاف
+                  </Link>
+                  {client.interviewedAt && ` · ${date(client.interviewedAt)}`}
+                </p>
+                <ul className="space-y-0.5 text-[13px] text-ink-2">
+                  {client.painConfirmed != null && <li>{client.painConfirmed ? "يؤكد أن طريقته الحالية تكلفه" : "لا يرى تكلفة تُذكر في طريقته الحالية"}</li>}
+                  {client.needsTaxInvoice != null && <li>{client.needsTaxInvoice ? "يحتاج فاتورة ضريبية" : "لا يحتاج فاتورة ضريبية"}</li>}
+                </ul>
+              </div>
+            )}
           </Card>
 
           <Card title="التواصل">

@@ -76,7 +76,15 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
               <span>بلا عميل</span>
             )}
             <span className="text-ink-3">· {project.type === "joint" ? "مشترك" : "فردي"} · {BILLING[project.billing]}</span>
-            {project.dueDate && <span className="text-ink-3">· التسليم {date(project.dueDate)}</span>}
+            {project.deliveredAt ? (
+              <span className={project.dueDate && project.deliveredAt > project.dueDate ? "text-danger" : "text-ink-3"}>
+                · سُلّم {date(project.deliveredAt)}
+                {project.dueDate && (project.deliveredAt > project.dueDate ? ` بعد موعده (${date(project.dueDate)})` : " في موعده")}
+              </span>
+            ) : (
+              project.dueDate && <span className="text-ink-3">· التسليم {date(project.dueDate)}</span>
+            )}
+            {project.basedOnProduct && <span className="text-ink-3">· مبني على منتج جاهز</span>}
             {project.quoteId && (
               <Link href={`/pricing/${project.quoteId}`} className="font-semibold text-primary-ink hover:underline">
                 عرض السعر

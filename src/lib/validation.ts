@@ -34,10 +34,10 @@ export const zNumber = (label: string, opts: { min?: number; max?: number; posit
   return z.preprocess(numberInput, schema);
 };
 
-/** رقم اختياري: الفارغ يصبح القيمة الافتراضية. */
+/** رقم اختياري: الفارغ، أو الحقل الغائب عن النموذج، يصبح القيمة الافتراضية. */
 export const zNumberOr = (label: string, fallback: number, opts: { min?: number; max?: number } = {}) =>
   z.preprocess(
-    (v) => (typeof v === "string" && v.trim() === "" ? fallback : numberInput(v)),
+    (v) => (v == null || (typeof v === "string" && v.trim() === "") ? fallback : numberInput(v)),
     z
       .number({ error: `${label}: أدخل رقماً صحيحاً` })
       .min(opts.min ?? 0, `${label}: لا يقل عن ${opts.min ?? 0}`)
@@ -71,6 +71,8 @@ export const zOptionalDate = z.preprocess(
 export const zChoice = <const T extends readonly [string, ...string[]]>(values: T, label: string) =>
   z.enum(values, `${label}: اختيار غير صالح`);
 
+/** نعم / لا / لم يُسأل من قائمة اختيار: true / false / null. */
+export const zYesNo = z.preprocess((v) => (v === "yes" || v === true ? true : v === "no" || v === false ? false : null), z.boolean().nullable());
 export const zCheckbox = z.preprocess((v) => v === "on" || v === "true" || v === true, z.boolean());
 
 // ── نتيجة الإجراءات ──

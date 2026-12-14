@@ -1,4 +1,4 @@
-import { date, index, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { boolean, date, index, pgTable, text, uuid } from "drizzle-orm/pg-core";
 import { createdAt, id, money } from "../../db/columns";
 import { partners, users } from "../core/schema";
 import type { ActivityKind } from "./constants";
@@ -20,6 +20,12 @@ export const clients = pgTable("clients", {
   notes: text().notNull().default(""),
   /** الشريك المسؤول عن متابعة العميل («المسؤول» في Notion). */
   ownerId: uuid().references(() => partners.id, { onDelete: "set null" }),
+  // ── مقابلة الاكتشاف: تغذّي لوحة الفرضيات ──
+  interviewedAt: date({ mode: "string" }),
+  /** هل أكّد أن طريقته الحالية تكلفه وقتاً أو مالاً؟ فارغ = لم يُسأل. */
+  painConfirmed: boolean(),
+  /** هل يحتاج فاتورة ضريبية؟ فارغ = لم يُسأل. */
+  needsTaxInvoice: boolean(),
   createdAt: createdAt(),
 });
 

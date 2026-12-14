@@ -20,10 +20,11 @@ import {
   zOptionalId,
   zRequiredText,
   zText,
+  zCheckbox,
   fail,
   type ActionResult,
 } from "@/lib/validation";
-import { PROJECT_STATUS_KEYS } from "./constants";
+import { PROJECT_STATUSES, PROJECT_STATUS_KEYS } from "./constants";
 import { defaultSchedule } from "./installments";
 import { actorOf, audit } from "../core/audit";
 
@@ -42,6 +43,8 @@ const projectSchema = z
     estimatedHours: zNumberOr("الساعات المقدّرة", 0),
     startDate: zOptionalDate,
     dueDate: zOptionalDate,
+    deliveredAt: zOptionalDate,
+    basedOnProduct: zCheckbox,
     notes: zText(2000),
   })
   .refine((v) => v.type !== "individual" || v.executorId, { message: "المشروع الفردي يحتاج منفّذاً.", path: ["executorId"] });
@@ -50,11 +53,19 @@ export async function saveProject(id: string | null, formData: FormData): Promis
   const user = await requireUser();
   const parsed = projectSchema.safeParse(formObject(formData));
   if (!parsed.success) return invalid(parsed.error);
+  const data = { ...parsed.data };
+  // تاريخ التسليم الفعلي يخص المشروع المسلَّم: يُملأ باليوم إن تُرك فارغاً، ويُمسح إن عاد المشروع جارياً.
+  const finished = data.status === "delivered" || data.status === "closed";
+  if (!finished && PROJECT_STATUSES[data.status].open) data.deliveredAt = null;
+  else if (finished && !data.deliveredAt) data.deliveredAt = todayISO();
+  if (data.deliveredAt && data.deliveredAt > todayISO()) {
+    return { ok: false, message: "تاريخ التسليم في المستقبل.", fieldErrors: { deliveredAt: "علّم المشروع مُسلَّماً بعد تسليمه." } };
+  }
   const db = await getDb();
   let savedId = id;
-  if (id) await db.update(projects).set(parsed.data).where(eq(projects.id, id));
-  else [{ id: savedId }] = await db.insert(projects).values(parsed.data).returning({ id: projects.id });
-  await audit(actorOf(user), { action: id ? "update" : "create", entity: "project", entityId: savedId, summary: `${id ? "عدّل" : "أنشأ"} المشروع «${parsed.data.name}»`, amount: parsed.data.price || null });
+  if (id) await db.update(projects).set(data).where(eq(projects.id, id));
+  else [{ id: savedId }] = await db.insert(projects).values(data).returning({ id: projects.id });
+  await audit(actorOf(user), { action: id ? "update" : "create", entity: "project", entityId: savedId, summary: `${id ? "عدّل" : "أنشأ"} المشروع «${data.name}»`, amount: data.price || null });
   refresh();
   return { ok: true, id: savedId ?? undefined };
 }

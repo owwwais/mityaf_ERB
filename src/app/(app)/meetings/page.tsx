@@ -11,6 +11,8 @@ import { saveReview, togglePriority } from "@/modules/meetings/actions";
 import { getReview, listReviews, weekMetrics } from "@/modules/meetings/queries";
 import { scheduleOverview } from "@/modules/projects/queries";
 import { approvalInbox, currentPartnerLoads } from "@/modules/governance/queries";
+import { cashForecast } from "@/modules/finance/queries";
+import { planOverview } from "@/modules/plan/queries";
 
 export const metadata: Metadata = { title: "الاجتماع الأسبوعي" };
 
@@ -46,7 +48,7 @@ export default async function MeetingsPage({ searchParams }: { searchParams: Pro
   const prevWeek = addDays(week, -7);
   const isCurrent = week === current;
 
-  const [settings, partners, metrics, previous, review, previousReview, history, schedules, month, approvals, loads] = await Promise.all([
+  const [settings, partners, metrics, previous, review, previousReview, history, schedules, month, approvals, loads, cash, plan] = await Promise.all([
     getSettings(),
     listPartners(),
     weekMetrics(week),
@@ -58,12 +60,22 @@ export default async function MeetingsPage({ searchParams }: { searchParams: Pro
     monthTotals(week.slice(0, 7)),
     approvalInbox(),
     currentPartnerLoads(),
+    cashForecast(),
+    planOverview(),
   ]);
+  const negativeWeek = cash.forecast.firstNegative != null ? cash.forecast.weeks[cash.forecast.firstNegative] : null;
   // بنود للنقاش: اعتراضات الشهر، وطلبات معلّقة، وشريك فوق طاقته.
   const discuss = [
     ...approvals.recent.filter((a) => a.status === "rejected").map((a) => ({ key: a.id, href: a.href, text: `اعتراض على ${a.summary}${a.decisionNote ? `: ${a.decisionNote}` : ""}` })),
     ...[...approvals.forMe, ...approvals.mine].map((a) => ({ key: a.id, href: a.href, text: `بانتظار الموافقة: ${a.summary}` })),
     ...loads.filter((l) => l.state === "over").map((l) => ({ key: l.partnerId, href: "/partners#load", text: `${l.name} فوق طاقته: ${num(l.avg)} س أسبوعياً من ${num(l.declared)} معلنة` })),
+    ...(negativeWeek
+      ? [{ key: "cash", href: "/cash", text: `الرصيد المتوقع ينزل تحت الصفر أسبوع ${dateShort(negativeWeek.start)}: ${money(negativeWeek.balance, { digits: 0 })}` }]
+      : []),
+    // فرضية حسمتها البيانات ولم يُكتب قرارها بعد: مكانها هذا الاجتماع.
+    ...plan.hypotheses
+      .filter((h) => (h.status === "met" || h.status === "not_met") && !h.decision?.decision)
+      .map((h) => ({ key: `h-${h.key}`, href: `/plan#h-${h.key}`, text: `فرضية ${h.status === "met" ? "ثبتت" : "لم تثبت"} وتحتاج قراراً: ${h.title}` })),
   ];
 
   const owners = partnerOptions(partners);
@@ -105,6 +117,12 @@ export default async function MeetingsPage({ searchParams }: { searchParams: Pro
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Metric label="الإيراد المستلم" value={fmtMoney(metrics.revenue)} previous={fmtMoney(previous.revenue)} />
           <Metric label="المصروف" value={fmtMoney(metrics.expenses)} previous={fmtMoney(previous.expenses)} />
+          <Metric
+            label="مقابلات العملاء"
+            value={num(metrics.interviews, 0)}
+            target={{ ok: metrics.interviews >= WEEKLY_TARGETS.interviews, text: `الهدف ${WEEKLY_TARGETS.interviews}` }}
+            previous={num(previous.interviews, 0)}
+          />
           <Metric
             label="عملاء محتملون جدد"
             value={num(metrics.newLeads, 0)}

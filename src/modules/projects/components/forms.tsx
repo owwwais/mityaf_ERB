@@ -1,4 +1,4 @@
-import { ActionForm, DateField, NumberField, SelectField, TextAreaField, TextField, type Option } from "@/components/form";
+import { ActionForm, CheckboxField, DateField, NumberField, SelectField, TextAreaField, TextField, type Option } from "@/components/form";
 import { saveInstallment, saveProject, saveTimeLog } from "../actions";
 import { BILLING, PROJECT_STATUSES, PROJECT_TYPES } from "../constants";
 
@@ -15,6 +15,8 @@ type ProjectValues = {
   estimatedHours: number;
   startDate: string | null;
   dueDate: string | null;
+  deliveredAt: string | null;
+  basedOnProduct: boolean;
   notes: string;
 };
 
@@ -41,6 +43,21 @@ export function ProjectForm({ project, clients, partners, today }: { project?: P
       <SelectField label="المنفّذ" name="executorId" options={partners} placeholder="— لا أحد —" defaultValue={project?.executorId ?? ""} hint="للمشروع الفردي فقط." />
       <DateField label="تاريخ البدء" name="startDate" defaultValue={project?.startDate ?? today} />
       <DateField label="موعد التسليم" name="dueDate" defaultValue={project?.dueDate ?? ""} />
+      <DateField
+        label="تاريخ التسليم الفعلي"
+        name="deliveredAt"
+        defaultValue={project?.deliveredAt ?? ""}
+        max={today}
+        hint="يُملأ باليوم تلقائياً حين تختار «مُسلَّم»، ويُقارن بالموعد في الفرضيات."
+      />
+      <div className="self-end pb-2">
+        <CheckboxField
+          label="مبني على منتج جاهز لدينا"
+          name="basedOnProduct"
+          defaultChecked={project?.basedOnProduct}
+          hint="يقارَن بمشاريع الخدمة نفسها من الصفر."
+        />
+      </div>
       <TextAreaField label="ملاحظات" name="notes" defaultValue={project?.notes} rows={2} className="sm:col-span-2" />
     </ActionForm>
   );

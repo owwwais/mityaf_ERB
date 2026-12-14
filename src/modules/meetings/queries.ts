@@ -14,6 +14,7 @@ export type WeekMetrics = {
   net: number;
   newLeads: number;
   quotesSent: number;
+  interviews: number;
   hoursByPartner: Map<string, number>;
   hours: number;
 };
@@ -23,7 +24,7 @@ export async function weekMetrics(weekStart: string): Promise<WeekMetrics> {
   const db = await getDb();
   const from = weekStart;
   const to = addDays(weekStart, 7);
-  const [[rev], [exp], leads, sent, logged] = await Promise.all([
+  const [[rev], [exp], leads, sent, logged, interviews] = await Promise.all([
     db.select({ total: sumOf(payments.amount) }).from(payments).where(and(gte(payments.date, from), lt(payments.date, to))),
     db.select({ total: sumOf(expenses.amount) }).from(expenses).where(and(gte(expenses.date, from), lt(expenses.date, to))),
     db
@@ -39,6 +40,10 @@ export async function weekMetrics(weekStart: string): Promise<WeekMetrics> {
       .from(timeLogs)
       .where(and(gte(timeLogs.date, from), lt(timeLogs.date, to)))
       .groupBy(timeLogs.partnerId),
+    db
+      .select({ id: clients.id })
+      .from(clients)
+      .where(and(gte(clients.interviewedAt, from), lt(clients.interviewedAt, to))),
   ]);
   const hoursByPartner = new Map(logged.map((r) => [r.partnerId, r.hours]));
   return {
@@ -47,6 +52,7 @@ export async function weekMetrics(weekStart: string): Promise<WeekMetrics> {
     net: (rev?.total ?? 0) - (exp?.total ?? 0),
     newLeads: leads.length,
     quotesSent: sent.length,
+    interviews: interviews.length,
     hoursByPartner,
     hours: logged.reduce((s, r) => s + r.hours, 0),
   };

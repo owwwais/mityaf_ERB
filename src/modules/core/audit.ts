@@ -36,6 +36,7 @@ export const AUDIT_ENTITIES = {
   approval: "موافقة",
   activity: "نشاط عميل",
   goal: "هدف",
+  hypothesis: "فرضية",
   system: "النظام",
 } as const;
 export type AuditEntity = keyof typeof AUDIT_ENTITIES;
