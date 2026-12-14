@@ -33,7 +33,14 @@ const quotePayloadSchema = z.object({
     finderId: id,
     executorId: id,
     items: z
-      .array(z.object({ title: z.string().trim().max(200), hours: z.number().min(0).max(10_000), partnerId: id }))
+      .array(
+        z.object({
+          title: z.string().trim().max(200),
+          hours: z.number().min(0).max(10_000),
+          partnerId: id,
+          acceptance: z.string().trim().max(500).optional(),
+        }),
+      )
       .max(100),
     directCosts: z.array(z.object({ title: z.string().trim().max(200), amount })).max(100),
     riskPct: z.number().min(0).max(200),
@@ -44,6 +51,7 @@ const quotePayloadSchema = z.object({
     productValue: amount,
     downPaymentPct: z.number().min(0).max(100),
     manualPrice: amount.nullable(),
+    showItemPrices: z.boolean().optional(),
   }),
 });
 
@@ -65,7 +73,7 @@ export async function saveQuote(quoteId: string | null, payload: QuotePayload): 
 
   const inputs = {
     ...data.inputs,
-    items: data.inputs.items.filter((i) => i.title || i.hours > 0),
+    items: data.inputs.items.filter((i) => i.title || i.hours > 0 || i.acceptance),
     directCosts: data.inputs.directCosts.filter((c) => c.title || c.amount > 0),
   };
   if (inputs.projectType === "individual" && !inputs.executorId) return fail("المشروع الفردي يحتاج منفّذاً.");

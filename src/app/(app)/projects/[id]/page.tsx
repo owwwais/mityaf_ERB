@@ -46,7 +46,9 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
   // للمقطوع نقيس على السعر المتفق عليه؛ للشهري على ما حُصّل فعلاً.
   const revenueBasis = monthly ? project.collected : project.price;
   const profit = revenueBasis - realCost;
-  const margin = revenueBasis > 0 ? (profit / revenueBasis) * 100 : 0;
+  // الهامش على عملنا: التكاليف المباشرة تمر إلى العميل بلا هامش.
+  const workRevenue = revenueBasis - project.directCost;
+  const margin = workRevenue > 0 ? (profit / workRevenue) * 100 : revenueBasis > 0 ? -100 : 0;
   const overrun = !monthly && project.estimatedHours > 0 && project.overrunPct > settings.hoursOverrunAlertPct;
   const split = distribute(project.collected - project.directCost, project, rules, rules.partnerShares);
   const hasMoney = project.collected > 0 || project.directCost > 0;
@@ -112,7 +114,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
           label={monthly ? "الربح الحقيقي حتى الآن" : "الربح الحقيقي المتوقع"}
           value={money(profit, { digits: 0 })}
           tone={profit < 0 ? "danger" : margin < settings.minMarginPct ? "warning" : "success"}
-          hint={`هامش ${pct(margin)} بعد احتساب الوقت`}
+          hint={`هامش عملنا ${pct(margin)} بعد احتساب الوقت`}
         />
       </div>
 
@@ -237,7 +239,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
             <Row label="تكاليف مباشرة" value={money(-project.directCost, { digits: 0 })} />
             <div className="border-t border-line">
               <Row label="الربح" value={money(profit, { digits: 0, sign: true })} strong />
-              <Row label="الهامش" value={pct(margin)} />
+              <Row label="هامش عملنا" value={pct(margin)} />
             </div>
             {!monthly && project.hoursLogged > 0 && (
               <p className="mt-2 text-xs leading-relaxed text-ink-3">

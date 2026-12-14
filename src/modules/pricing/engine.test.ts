@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assessWorkload, buildCostModel, computeQuote, emptyQuoteInput, priceForMargin, roundPrice, type PricingRules, type QuoteInput } from "./engine";
+import { assessWorkload, buildCostModel, clientBreakdown, computeQuote, emptyQuoteInput, priceForMargin, roundPrice, type PricingRules, type QuoteInput } from "./engine";
 
 const partners = [
   { id: "a", name: "أ", weeklyHours: 15, hourlyCost: 100 },
@@ -65,10 +65,11 @@ describe("computeQuote", () => {
     expect(r.finalPrice).toBe(2550);
     expect(r.marginPct).toBeGreaterThanOrEqual(30);
     expect(r.meterPrice).toBe(1600);
+    expect(computeQuote(quote({ items: [{ title: "بناء", hours: 10, partnerId: "a" }], directCosts: [{ title: "استضافة", amount: 300 }] }), model, rules).meterPrice).toBe(1900);
     expect(r.warnings.map((w) => w.code)).toContain("METER_BELOW_COST");
   });
 
-  it("buffers hours for risk and passes direct costs through", () => {
+  it("buffers hours for risk and counts direct costs in the real cost", () => {
     const r = computeQuote(
       quote({ items: [{ title: "بناء", hours: 10, partnerId: null }], riskPct: 20, directCosts: [{ title: "استضافة", amount: 300 }] }),
       model,
@@ -77,6 +78,31 @@ describe("computeQuote", () => {
     expect(r.bufferedHours).toBe(12);
     expect(r.directCost).toBe(300);
     expect(r.totalCost).toBeCloseTo(12 * model.breakEvenRate + 300, 1);
+  });
+
+  // وعد الموقع: «نضيف تكاليف الاستضافة والخدمات الخارجية كما هي دون هامش».
+  it("passes direct costs through at cost, with no margin on them", () => {
+    const items = [{ title: "بناء", hours: 10, partnerId: "a" }];
+    const without = computeQuote(quote({ items }), model, rules);
+    const withCost = computeQuote(quote({ items, directCosts: [{ title: "استضافة", amount: 1000 }] }), model, rules);
+    expect(without.suggestedPrice).toBe(2550);
+    expect(withCost.suggestedPrice).toBe(3550);
+  });
+
+  it("measures the margin on our work, not on pass-through costs", () => {
+    const r = computeQuote(quote({ items: [{ title: "بناء", hours: 10, partnerId: "a" }], directCosts: [{ title: "استضافة", amount: 1000 }] }), model, rules);
+    // ربح 783 على عمل قيمته 2,550 = 30.7٪
+    expect(r.marginPct).toBeCloseTo(30.72, 1);
+    expect(r.warnings.find((w) => w.code === "LOW_MARGIN")).toBeUndefined();
+  });
+
+  it("keeps discounts and urgency off pass-through costs", () => {
+    const items = [{ title: "بناء", hours: 10, partnerId: "a" }];
+    const directCosts = [{ title: "استضافة", amount: 1000 }];
+    const r = computeQuote(quote({ items, directCosts, discountPct: 10, urgencyPct: 30 }), model, rules);
+    const work = (1766.6667 / 0.7) * 1.3;
+    expect(r.discountAmount).toBeCloseTo(work * 0.1, 0);
+    expect(r.suggestedPrice).toBe(roundPrice(work * 0.9 + 1000));
   });
 
   it("adds the product value on top and counts it as profit", () => {
@@ -137,5 +163,74 @@ describe("assessWorkload", () => {
     expect(assessWorkload(40, 18).suggestedLoadPct).toBe(5);
     expect(assessWorkload(80, 18).suggestedLoadPct).toBe(10);
     expect(assessWorkload(200, 18).suggestedLoadPct).toBe(20);
+  });
+});
+
+describe("clientBreakdown", () => {
+  const sum = (lines: { amount: number }[]) => Math.round(lines.reduce((s, l) => s + l.amount, 0) * 100) / 100;
+  const base = quote({
+    items: [
+      { title: "تحليل", hours: 4, partnerId: "a", acceptance: "وثيقة نطاق معتمدة" },
+      { title: "بناء", hours: 12, partnerId: "b" },
+      { title: "", hours: 0, partnerId: null },
+    ],
+    directCosts: [{ title: "استضافة سنة", amount: 240 }],
+    productValue: 1500,
+    discountPct: 10,
+  });
+
+  it("adds up to the final price exactly and lists every part by name", () => {
+    const r = computeQuote(base, model, rules);
+    const lines = clientBreakdown(base, r, "منصة ميعاد");
+    expect(sum(lines)).toBe(r.finalPrice);
+    expect(lines.map((l) => l.kind)).toEqual(["item", "item", "product", "cost", "discount"]);
+    expect(lines[0]).toMatchObject({ title: "تحليل", acceptance: "وثيقة نطاق معتمدة" });
+    expect(lines[2]).toMatchObject({ title: "منصة ميعاد", amount: 1500 });
+    expect(lines[3]).toMatchObject({ title: "استضافة سنة", amount: 240 });
+    expect(lines[4].amount).toBeCloseTo(-r.discountAmount, 0);
+  });
+
+  it("uses whole riyals when the price is whole", () => {
+    const r = computeQuote(base, model, rules);
+    const lines = clientBreakdown(base, r, "منصة");
+    expect(lines.every((l) => Number.isInteger(l.amount))).toBe(true);
+  });
+
+  it("splits the work between items by their cost", () => {
+    const r = computeQuote(base, model, rules);
+    const [a, b] = clientBreakdown(base, r, "منصة");
+    // الشريكان بالتكلفة نفسها، فالقسمة بالساعات: 4 إلى 12
+    expect(b.amount / a.amount).toBeCloseTo(3, 1);
+  });
+
+  it("lets a higher manual price land on the work items", () => {
+    const r = computeQuote({ ...base, manualPrice: 9000 }, model, rules);
+    const lines = clientBreakdown({ ...base, manualPrice: 9000 }, r, "منصة");
+    expect(sum(lines)).toBe(9000);
+    expect(lines.some((l) => l.kind === "discount")).toBe(false);
+  });
+
+  it("shows a lower manual price as a discount", () => {
+    const input = { ...base, manualPrice: 3000 };
+    const r = computeQuote(input, model, rules);
+    const lines = clientBreakdown(input, r, "منصة");
+    expect(sum(lines)).toBe(3000);
+    expect(lines[lines.length - 1].kind).toBe("discount");
+    expect(lines.every((l) => Number.isInteger(l.amount))).toBe(true);
+  });
+
+  it("falls back to hours for quotes saved before item costs were stored", () => {
+    const r = computeQuote(base, model, rules);
+    const legacy = { ...r, itemCosts: undefined };
+    const lines = clientBreakdown(base, legacy, "منصة");
+    expect(sum(lines)).toBe(r.finalPrice);
+    expect(lines[1].amount / lines[0].amount).toBeCloseTo(3, 1);
+  });
+
+  it("still adds up when there are no hours at all", () => {
+    const input = quote({ productValue: 1200, manualPrice: 1500 });
+    const r = computeQuote(input, model, rules);
+    const lines = clientBreakdown(input, r, "منصة حكيم");
+    expect(sum(lines)).toBe(1500);
   });
 });

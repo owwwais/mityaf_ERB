@@ -60,7 +60,14 @@ export async function getQuote(id: string) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
   const db = await getDb();
   const [row] = await db
-    .select({ quote: quotes, clientName: clients.name, clientContact: clients.contactName, serviceName: services.name, projectId: projects.id })
+    .select({
+      quote: quotes,
+      clientName: clients.name,
+      clientContact: clients.contactName,
+      serviceName: services.name,
+      serviceKind: services.kind,
+      projectId: projects.id,
+    })
     .from(quotes)
     .leftJoin(clients, eq(quotes.clientId, clients.id))
     .leftJoin(services, eq(quotes.serviceId, services.id))

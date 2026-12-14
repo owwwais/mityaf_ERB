@@ -9,7 +9,7 @@ import { Alert, Badge, Row, SpectrumBar, cx } from "@/components/ui";
 import { hours as fmtHours, money, num, pct, weeks as fmtWeeks } from "@/lib/format";
 import { parseNumber } from "@/lib/validation";
 import { acceptQuote, saveQuote, setQuoteStatus, type QuotePayload } from "../actions";
-import { computeQuote, type CostModel, type PricingRules, type QuoteInput, type QuoteResult, type Workload } from "../engine";
+import { clientBreakdown, computeQuote, type CostModel, type PricingRules, type QuoteInput, type QuoteResult, type Workload } from "../engine";
 import { QUOTE_STATUSES, RISK_OPTIONS, URGENCY_OPTIONS, type QuoteStatus } from "../model";
 
 type ServiceOption = { id: string; name: string; kind: string; baseValue: number; typicalHours: number };
@@ -128,7 +128,7 @@ function Chips({ options, value, onChange, label }: { options: { value: number; 
 // ───────────────────────── سلّم السعر ─────────────────────────
 
 function PriceLadder({ result, minMarginPct, onPick }: { result: QuoteResult; minMarginPct: number; onPick: (price: number) => void }) {
-  const { ladder, finalPrice, meterPrice, totalCost } = result;
+  const { ladder, finalPrice, meterPrice, totalCost, directCost } = result;
   const tiers = [
     { key: "economy", label: "اقتصادي", price: ladder.economy, note: "للمسار المخفّض" },
     { key: "recommended", label: "الموصى به", price: ladder.recommended, note: "الهامش المستهدف" },
@@ -136,8 +136,9 @@ function PriceLadder({ result, minMarginPct, onPick }: { result: QuoteResult; mi
   ];
   const max = Math.max(ladder.premium, finalPrice, meterPrice, 1) * 1.06;
   const at = (v: number) => `${Math.min(Math.max(v / max, 0), 1) * 100}%`;
-  const minOk = totalCost / (1 - Math.min(minMarginPct, 90) / 100);
-  const margin = (price: number) => (price > 0 ? ((price - totalCost) / price) * 100 : 0);
+  // الهامش يُقاس على عملنا فقط؛ التكاليف الخارجية تمر كما هي.
+  const minOk = (totalCost - directCost) / (1 - Math.min(minMarginPct, 90) / 100) + directCost;
+  const margin = (price: number) => (price - directCost > 0 ? ((price - totalCost) / (price - directCost)) * 100 : 0);
 
   return (
     <div>
@@ -209,6 +210,9 @@ export function QuoteBuilder({ quoteId, number, status = "draft", projectId, ini
 
   const inputs = draft.inputs;
   const result = useMemo(() => computeQuote(inputs, model, rules, workload), [inputs, model, rules, workload]);
+  const serviceCost = result.totalCost - result.directCost;
+  const productTitle = services.find((sv) => sv.id === draft.serviceId && sv.kind === "product")?.name ?? "الأساس الجاهز المبني مسبقاً";
+  const clientLines = useMemo(() => clientBreakdown(inputs, result, productTitle), [inputs, result, productTitle]);
   const dirty = JSON.stringify(draft) !== saved;
   const locked = status === "accepted";
   const monthly = inputs.billing === "monthly";
@@ -232,7 +236,7 @@ export function QuoteBuilder({ quoteId, number, status = "draft", projectId, ini
       inputs: {
         ...d.inputs,
         productValue: service.baseValue > 0 ? service.baseValue : d.inputs.productValue,
-        items: untouched && service.typicalHours > 0 ? [{ title: service.name, hours: service.typicalHours, partnerId: null }] : d.inputs.items,
+        items: untouched && service.typicalHours > 0 ? [{ title: service.name, hours: service.typicalHours, partnerId: null, acceptance: "" }] : d.inputs.items,
       },
     }));
   }
@@ -333,9 +337,10 @@ export function QuoteBuilder({ quoteId, number, status = "draft", projectId, ini
         </Section>
 
         <Section step={2} title="حجم العمل" hint="فكّك المشروع إلى بنود وقدّر ساعات كل بند. من ينفّذ البند يحدد تكلفة ساعته.">
-          <div className="space-y-2">
+          <div className="space-y-3">
             {inputs.items.map((item, i) => (
-              <div key={i} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 sm:grid-cols-[minmax(0,1fr)_5.5rem_9.5rem_auto]">
+              <div key={i} className="space-y-1.5">
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 sm:grid-cols-[minmax(0,1fr)_5.5rem_9.5rem_auto]">
                 <input
                   className="input input-sm"
                   aria-label={`البند ${i + 1}`}
@@ -354,10 +359,18 @@ export function QuoteBuilder({ quoteId, number, status = "draft", projectId, ini
                 <NumInput label={`ساعات البند ${i + 1}`} value={item.hours} onChange={(n) => setItem(i, { hours: n ?? 0 })} suffix="س" />
                 {partnerSelect(item.partnerId, (v) => setItem(i, { partnerId: v }), `منفّذ البند ${i + 1}`, "أي شريك")}
               </div>
+              <input
+                className="input input-sm h-8 border-dashed text-[13px]"
+                aria-label={`معيار قبول البند ${i + 1}`}
+                placeholder="معيار القبول: كيف نعرف أن هذا البند انتهى؟ (يظهر للعميل)"
+                value={item.acceptance ?? ""}
+                onChange={(e) => setItem(i, { acceptance: e.target.value })}
+              />
+              </div>
             ))}
           </div>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => patchInputs({ items: [...inputs.items, { title: "", hours: 0, partnerId: null }] })}>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => patchInputs({ items: [...inputs.items, { title: "", hours: 0, partnerId: null, acceptance: "" }] })}>
               <Plus size={15} /> بند
             </button>
             <p className="text-sm text-ink-2">
@@ -471,6 +484,18 @@ export function QuoteBuilder({ quoteId, number, status = "draft", projectId, ini
             <Labeled label="غير المشمول" htmlFor="q-excluded">
               <textarea id="q-excluded" className="input" rows={4} value={draft.scopeExcluded} onChange={(e) => patch({ scopeExcluded: e.target.value })} placeholder="ما الذي يُسعَّر مستقلاً إن طُلب؟" />
             </Labeled>
+            <label className="flex cursor-pointer items-start gap-2.5 sm:col-span-2">
+              <input
+                type="checkbox"
+                className="mt-1 size-4 accent-[var(--accent)]"
+                checked={inputs.showItemPrices !== false}
+                onChange={(e) => patchInputs({ showItemPrices: e.target.checked })}
+              />
+              <span>
+                <span className="text-sm font-medium">أظهر سعر كل بند في نسخة العميل</span>
+                <span className="block text-xs leading-relaxed text-ink-3">كما يعد الموقع: «كل بند يظهر باسمه، فتعرف أين يذهب كل ريال». التكاليف الخارجية تظهر بالتكلفة دون هامش.</span>
+              </span>
+            </label>
             <Labeled label="ملاحظات داخلية" htmlFor="q-notes" hint="لا تظهر للعميل." className="sm:col-span-2">
               <textarea id="q-notes" className="input" rows={2} value={draft.notes} onChange={(e) => patch({ notes: e.target.value })} />
             </Labeled>
@@ -537,22 +562,43 @@ export function QuoteBuilder({ quoteId, number, status = "draft", projectId, ini
           <h3 className="mb-1 text-sm font-semibold">من أين جاء السعر؟</h3>
           <Row label={`وقت الفريق (${fmtHours(result.bufferedHours)})`} value={money(result.laborCost, { digits: 0 })} />
           <Row label="نصيب التكاليف التشغيلية" value={money(result.overheadCost, { digits: 0 })} />
-          {result.directCost > 0 && <Row label="تكاليف مباشرة" value={money(result.directCost, { digits: 0 })} />}
           <div className="border-t border-line">
-            <Row label="التكلفة الحقيقية" value={money(result.totalCost, { digits: 0 })} strong />
+            <Row label="تكلفة عملنا" value={money(serviceCost, { digits: 0 })} strong />
           </div>
-          <Row label={`هامش ${pct(inputs.marginPct)}`} value={money(result.basePrice - result.totalCost, { digits: 0, sign: true })} />
+          <Row label={`هامش ${pct(inputs.marginPct)}`} value={money(result.basePrice - serviceCost, { digits: 0, sign: true })} />
           {result.urgencyAmount > 0 && <Row label={`استعجال ${pct(inputs.urgencyPct)}`} value={money(result.urgencyAmount, { digits: 0, sign: true })} />}
           {result.loadAmount > 0 && <Row label={`ضغط العمل ${pct(inputs.loadPct)}`} value={money(result.loadAmount, { digits: 0, sign: true })} />}
           {result.productValue > 0 && <Row label="قيمة المنتج الجاهز" value={money(result.productValue, { digits: 0, sign: true })} />}
           {result.discountAmount > 0 && <Row label={`خصم ${pct(inputs.discountPct)}`} value={money(-result.discountAmount, { digits: 0 })} />}
+          {result.directCost > 0 && <Row label="تكاليف خارجية (تمر دون هامش)" value={money(result.directCost, { digits: 0, sign: true })} />}
           <div className="border-t border-line">
-            <Row label="الربح بعد التكلفة" value={money(result.profit, { digits: 0, sign: true })} strong />
-            <Row label="الهامش الفعلي" value={pct(result.marginPct)} />
+            <Row label="الربح بعد كل التكاليف" value={money(result.profit, { digits: 0, sign: true })} strong />
+            <Row label="هامش عملنا" value={pct(result.marginPct)} />
             {result.baseHours > 0 && <Row label="سعر الساعة المبيعة" value={money(result.effectiveHourlyRate, { digits: 0 })} />}
             {result.meterPrice > 0 && <Row label="بقاعدة العداد الحالية" value={money(result.meterPrice, { digits: 0 })} muted />}
           </div>
         </div>
+
+        {result.finalPrice > 0 && (
+          <div className="card p-5">
+            <h3 className="mb-1 text-sm font-semibold">كما يراه العميل</h3>
+            {inputs.showItemPrices === false ? (
+              <p className="text-[13px] text-ink-3">البنود تظهر بأسمائها دون أسعار، والسعر الإجمالي فقط.</p>
+            ) : (
+              clientLines.map((line, i) => (
+                <Row
+                  key={i}
+                  label={line.kind === "cost" ? `${line.title} (بالتكلفة)` : line.title}
+                  value={money(line.amount, { digits: Number.isInteger(line.amount) ? 0 : 2 })}
+                  muted={line.kind === "cost"}
+                />
+              ))
+            )}
+            <div className="border-t border-line">
+              <Row label="الإجمالي" value={money(result.finalPrice)} strong />
+            </div>
+          </div>
+        )}
 
         <div className="card p-5">
           <h3 className="mb-1 text-sm font-semibold">أين يذهب المبلغ؟</h3>

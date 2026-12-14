@@ -135,9 +135,9 @@ export async function seedDemo(db: DB): Promise<void> {
         ...base,
         productValue: 1500,
         items: [
-          { title: "تحليل المتطلبات وطريقة العمل الحالية", hours: 4, partnerId: biz.id },
-          { title: "تخصيص الواجهة والهوية", hours: 8, partnerId: tech.id },
-          { title: "ترحيل بيانات الوحدات والعقود", hours: 6, partnerId: tech.id },
+          { title: "تحليل المتطلبات وطريقة العمل الحالية", hours: 4, partnerId: biz.id, acceptance: "وثيقة طريقة العمل يعتمدها مدير الأملاك" },
+          { title: "تخصيص الواجهة والهوية", hours: 8, partnerId: tech.id, acceptance: "الواجهة بشعار المؤسسة وألوانها على الجوال والحاسب" },
+          { title: "ترحيل بيانات الوحدات والعقود", hours: 6, partnerId: tech.id, acceptance: "الوحدات الـ120 وعقودها ظاهرة ومطابقة لملف الإكسل" },
           { title: "اختبار وضبط الصلاحيات", hours: 4, partnerId: tech.id },
           { title: "تدريب وتسليم", hours: 4, partnerId: biz.id },
         ],
@@ -200,8 +200,8 @@ export async function seedDemo(db: DB): Promise<void> {
         ...base,
         riskPct: 20,
         items: [
-          { title: "تحليل ونطاق", hours: 5, partnerId: biz.id },
-          { title: "بناء نظام النقاط والبطاقات", hours: 16, partnerId: tech.id },
+          { title: "تحليل ونطاق", hours: 5, partnerId: biz.id, acceptance: "نطاق مكتوب يوقّعه المالك" },
+          { title: "بناء نظام النقاط والبطاقات", hours: 16, partnerId: tech.id, acceptance: "العميل يضيف البطاقة لمحفظة جواله ويجمع النقاط من أي فرع" },
           { title: "لوحة الفروع والتقارير", hours: 8, partnerId: tech.id },
           { title: "تجربة مغلقة وتدريب", hours: 4, partnerId: biz.id },
         ],
