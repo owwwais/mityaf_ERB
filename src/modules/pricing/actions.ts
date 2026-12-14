@@ -1,14 +1,15 @@
 "use server";
 
+import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { eq, like } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, type DB, type Tx } from "@/db";
-import { clients, installments, projects, quotes } from "@/db/schema";
+import { clients, quotes } from "@/db/schema";
 import { requireUser } from "@/lib/auth";
-import { addDays, todayISO } from "@/lib/format";
+import { todayISO } from "@/lib/format";
 import { fail, invalid, type ActionResult } from "@/lib/validation";
-import { defaultSchedule } from "../projects/installments";
+import { convertQuoteToProject } from "./convert";
 import { computeQuote } from "./engine";
 import { getPricingContext } from "./queries";
 
@@ -128,7 +129,10 @@ export async function setQuoteStatus(quoteId: string, status: "draft" | "sent" |
   if (!quote) return fail("العرض غير موجود.");
   if (quote.status === "accepted") return fail("العرض مقبول ومُحوَّل إلى مشروع.");
   await db.transaction(async (tx) => {
-    await tx.update(quotes).set({ status, updatedAt: new Date() }).where(eq(quotes.id, quoteId));
+    await tx
+      .update(quotes)
+      .set({ status, updatedAt: new Date(), ...(status === "sent" && !quote.sentAt ? { sentAt: new Date() } : {}) })
+      .where(eq(quotes.id, quoteId));
     // مرحلة العميل تتبع العرض.
     if (quote.clientId && status !== "draft") {
       await tx
@@ -141,45 +145,49 @@ export async function setQuoteStatus(quoteId: string, status: "draft" | "sent" |
   return { ok: true };
 }
 
-/** قبول العرض: ينشئ مشروعاً بسعره وساعاته وتوزيعه، وينقل العميل إلى «فاز». */
+/** قبول العرض: ينشئ مشروعاً بسعره وساعاته وجدول دفعاته، وينقل العميل إلى «فاز». */
 export async function acceptQuote(quoteId: string): Promise<ActionResult> {
   await requireUser();
   const db = await getDb();
   const [quote] = await db.select().from(quotes).where(eq(quotes.id, quoteId)).limit(1);
   if (!quote) return fail("العرض غير موجود.");
-  const [linked] = await db.select({ id: projects.id }).from(projects).where(eq(projects.quoteId, quoteId)).limit(1);
-  if (linked) return { ok: true, id: linked.id };
-
-  const today = todayISO();
-  const weeks = quote.result.deliveryWeeks;
-  const projectId = await db.transaction(async (tx) => {
-    const [project] = await tx
-      .insert(projects)
-      .values({
-        name: quote.title,
-        clientId: quote.clientId,
-        quoteId: quote.id,
-        type: quote.inputs.projectType,
-        billing: quote.inputs.billing,
-        finderId: quote.inputs.finderId,
-        executorId: quote.inputs.executorId,
-        status: "active",
-        price: quote.price,
-        estimatedHours: quote.totalHours,
-        startDate: today,
-        dueDate: weeks ? addDays(today, Math.ceil(weeks) * 7) : null,
-      })
-      .returning({ id: projects.id });
-    if (quote.inputs.billing === "one_time") {
-      const rows = defaultSchedule({ price: quote.price, downPaymentPct: quote.inputs.downPaymentPct, startDate: today });
-      if (rows.length) await tx.insert(installments).values(rows.map((r, sort) => ({ ...r, projectId: project.id, sort })));
-    }
-    await tx.update(quotes).set({ status: "accepted", updatedAt: new Date() }).where(eq(quotes.id, quoteId));
-    if (quote.clientId) await tx.update(clients).set({ stage: "won" }).where(eq(clients.id, quote.clientId));
-    return project.id;
-  });
+  const projectId = await convertQuoteToProject(db, quote);
   refresh();
   return { ok: true, id: projectId };
+}
+
+// ───────────────────────── رابط العميل ─────────────────────────
+
+/** ينشئ رابطاً عاماً للعرض (أو يعيد القائم)، ويعلّمه مُرسلاً. */
+export async function createShareLink(quoteId: string): Promise<ActionResult> {
+  await requireUser();
+  const db = await getDb();
+  const [quote] = await db.select().from(quotes).where(eq(quotes.id, quoteId)).limit(1);
+  if (!quote) return fail("العرض غير موجود.");
+  if (quote.status === "rejected") return fail("العرض مرفوض؛ أعده إلى مسودة أولاً.");
+  if (!quote.shareToken) {
+    await db
+      .update(quotes)
+      .set({
+        shareToken: randomBytes(24).toString("base64url"),
+        status: quote.status === "draft" ? "sent" : quote.status,
+        sentAt: quote.sentAt ?? new Date(),
+        updatedAt: new Date(),
+      })
+      .where(eq(quotes.id, quoteId));
+    if (quote.clientId && quote.status === "draft") await db.update(clients).set({ stage: "proposal" }).where(eq(clients.id, quote.clientId));
+  }
+  refresh();
+  return { ok: true };
+}
+
+/** يوقف الرابط: من يملكه لا يعود يرى العرض. */
+export async function revokeShareLink(quoteId: string): Promise<ActionResult> {
+  await requireUser();
+  const db = await getDb();
+  await db.update(quotes).set({ shareToken: null, updatedAt: new Date() }).where(eq(quotes.id, quoteId));
+  refresh();
+  return { ok: true };
 }
 
 export async function deleteQuote(quoteId: string): Promise<ActionResult> {

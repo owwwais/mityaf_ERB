@@ -36,6 +36,13 @@
       "when": 1797263578791,
       "tag": "0004_subscriptions",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797263776996,
+      "tag": "0005_quote_share_links",
+      "breakpoints": true
     }
   ]
 }

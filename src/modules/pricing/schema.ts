@@ -37,6 +37,17 @@ export const quotes = pgTable("quotes", {
   scopeExcluded: text().notNull().default(""),
   notes: text().notNull().default(""),
   createdBy: uuid().references(() => users.id, { onDelete: "set null" }),
+  // ── رابط العميل ──
+  /** رمز عشوائي غير قابل للتخمين للرابط العام. فارغ = لا رابط. */
+  shareToken: text().unique(),
+  sentAt: timestamp({ withTimezone: true }),
+  firstViewedAt: timestamp({ withTimezone: true }),
+  lastViewedAt: timestamp({ withTimezone: true }),
+  viewCount: integer().notNull().default(0),
+  /** قبول العميل من الرابط: اسمه ووقته وملاحظته. */
+  acceptedAt: timestamp({ withTimezone: true }),
+  acceptedByName: text(),
+  acceptedNote: text().notNull().default(""),
   createdAt: createdAt(),
   updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 });

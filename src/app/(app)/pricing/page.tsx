@@ -210,7 +210,14 @@ export default async function PricingPage() {
                       </Link>
                       {q.clientName && <span className="block text-xs text-ink-3">{q.clientName}</span>}
                     </td>
-                    <td><Badge tone={QUOTE_STATUSES[q.status].tone}>{QUOTE_STATUSES[q.status].label}</Badge></td>
+                    <td>
+                      <Badge tone={QUOTE_STATUSES[q.status].tone}>{QUOTE_STATUSES[q.status].label}</Badge>
+                      {q.acceptedByName ? (
+                        <span className="mt-1 block text-xs text-ink-3">قبِله العميل من الرابط</span>
+                      ) : q.shared ? (
+                        <span className="mt-1 block text-xs whitespace-nowrap text-ink-3">{q.viewCount > 0 ? `فتحه العميل ${q.viewCount} ${q.viewCount > 2 && q.viewCount < 11 ? "مرات" : "مرة"}` : "لم يُفتح بعد"}</span>
+                      ) : null}
+                    </td>
                     <td className="cell-num text-ink-2">{num(q.totalHours, 1)}</td>
                     <td className="cell-num">
                       <span className={q.marginPct < settings.minMarginPct ? "font-semibold text-warning" : ""}>{pct(q.marginPct)}</span>

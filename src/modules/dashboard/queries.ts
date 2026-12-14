@@ -103,6 +103,16 @@ export async function getDashboard() {
       href: late.length === 1 ? `/projects/${late[0].projectId}` : "/revenue",
     });
   }
+  const weekAgo = Date.now() - 7 * 86_400_000;
+  for (const q of quotes.filter((x) => x.acceptedByName && x.acceptedAt && x.acceptedAt.getTime() > weekAgo).slice(0, 3)) {
+    alerts.push({
+      level: "info",
+      title: `قبِل ${q.acceptedByName} عرض «${q.title}» من الرابط`,
+      detail: "أُنشئ المشروع وجدول دفعاته. تابع الدفعة المقدمة.",
+      href: q.projectId ? `/projects/${q.projectId}` : "/pricing",
+    });
+  }
+
   if (subs.overdue.length) {
     alerts.push({
       level: "warning",

@@ -1,4 +1,4 @@
-import { asc, desc, eq } from "drizzle-orm";
+import { asc, desc, eq, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { clients, projects, quotes, services } from "@/db/schema";
 import { requireUser } from "@/lib/auth";
@@ -45,6 +45,10 @@ export async function listQuotes() {
       totalCost: quotes.totalCost,
       marginPct: quotes.marginPct,
       validUntil: quotes.validUntil,
+      viewCount: quotes.viewCount,
+      shared: sql<boolean>`${quotes.shareToken} is not null`,
+      acceptedByName: quotes.acceptedByName,
+      acceptedAt: quotes.acceptedAt,
       createdAt: quotes.createdAt,
       clientName: clients.name,
       projectId: projects.id,

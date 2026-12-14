@@ -11,6 +11,7 @@ import { parseNumber } from "@/lib/validation";
 import { acceptQuote, saveQuote, setQuoteStatus, type QuotePayload } from "../actions";
 import { clientBreakdown, computeQuote, type CostModel, type PricingRules, type QuoteInput, type QuoteResult, type Workload } from "../engine";
 import { QUOTE_STATUSES, RISK_OPTIONS, URGENCY_OPTIONS, type QuoteStatus } from "../model";
+import { SharePanel, type ShareInfo } from "./share-panel";
 
 type ServiceOption = { id: string; name: string; kind: string; baseValue: number; typicalHours: number };
 
@@ -28,6 +29,7 @@ type Props = {
   partners: Option[];
   clients: Option[];
   services: ServiceOption[];
+  share?: ShareInfo;
 };
 
 // ───────────────────────── حقول صغيرة ─────────────────────────
@@ -201,7 +203,7 @@ function PriceLadder({ result, minMarginPct, onPick }: { result: QuoteResult; mi
 
 // ───────────────────────── الحاسبة ─────────────────────────
 
-export function QuoteBuilder({ quoteId, number, status = "draft", projectId, initial, model, rules, workload, partners, clients, services }: Props) {
+export function QuoteBuilder({ quoteId, number, status = "draft", projectId, initial, model, rules, workload, partners, clients, services, share }: Props) {
   const router = useRouter();
   const [draft, setDraft] = useState<QuoteDraft>(initial);
   const [saved, setSaved] = useState(() => JSON.stringify(initial));
@@ -655,6 +657,11 @@ export function QuoteBuilder({ quoteId, number, status = "draft", projectId, ini
 
         {quoteId && (
           <div className="card space-y-2 p-4">
+            {share && (status !== "accepted" || share.acceptedByName) && (
+              <div className="mb-2 border-b border-line pb-3">
+                <SharePanel quoteId={quoteId} share={share} clientName={clients.find((c) => c.value === draft.clientId)?.label ?? null} disabled={dirty} />
+              </div>
+            )}
             <Link href={`/quote/${quoteId}`} target="_blank" className={cx("btn btn-secondary w-full", dirty && "pointer-events-none opacity-50")}>
               <Printer size={16} /> نسخة العميل (طباعة / PDF) <ExternalLink size={13} className="text-ink-3" />
             </Link>

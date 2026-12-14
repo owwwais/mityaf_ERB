@@ -6,12 +6,13 @@ import { PageHeader } from "@/components/ui";
 import { getBuilderProps } from "@/modules/pricing/builder-props";
 import { QuoteBuilder, type QuoteDraft } from "@/modules/pricing/components/quote-builder";
 import { getQuote } from "@/modules/pricing/queries";
+import { publicBaseUrl } from "@/lib/url";
 
 export const metadata: Metadata = { title: "عرض سعر" };
 
 export default async function QuotePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const [row, { blank, ...props }] = await Promise.all([getQuote(id), getBuilderProps()]);
+  const [row, { blank, ...props }, base] = await Promise.all([getQuote(id), getBuilderProps(), publicBaseUrl()]);
   if (!row) notFound();
   const { quote } = row;
 
@@ -33,7 +34,22 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
       </Link>
       <PageHeader title={quote.title} description={row.clientName ?? undefined} />
       {/* key: إعادة تهيئة الحاسبة عند تغيّر الحالة أو الحفظ من الخادم */}
-      <QuoteBuilder key={`${quote.id}-${quote.status}`} quoteId={quote.id} number={quote.number} status={quote.status} projectId={row.projectId} initial={initial} {...props} />
+      <QuoteBuilder
+        key={`${quote.id}-${quote.status}`}
+        quoteId={quote.id}
+        number={quote.number}
+        status={quote.status}
+        projectId={row.projectId}
+        initial={initial}
+        share={{
+          url: quote.shareToken ? `${base}/q/${quote.shareToken}` : null,
+          viewCount: quote.viewCount,
+          lastViewedAt: quote.lastViewedAt?.toISOString() ?? null,
+          acceptedByName: quote.acceptedByName,
+          acceptedAt: quote.acceptedAt?.toISOString() ?? null,
+        }}
+        {...props}
+      />
     </>
   );
 }
