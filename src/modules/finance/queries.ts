@@ -2,7 +2,20 @@ import { and, asc, desc, eq, gte, ilike, isNotNull, isNull, lt, or, sql, type SQ
 import { alias } from "drizzle-orm/pg-core";
 import { getDb } from "@/db";
 import { monthOf, sumOf } from "@/db/helpers";
-import { clients, contributions, expenseCategories, expenses, operatingCosts, partners, payments, projects, timeLogs, transfers } from "@/db/schema";
+import {
+  clients,
+  contributions,
+  expenseCategories,
+  expenses,
+  operatingCosts,
+  partners,
+  payments,
+  projects,
+  services,
+  subscriptions,
+  timeLogs,
+  transfers,
+} from "@/db/schema";
 import { requireUser } from "@/lib/auth";
 import { addDays, monthRange, todayISO } from "@/lib/format";
 import { getSettings, listPartners } from "../core/queries";
@@ -150,6 +163,8 @@ export async function listPayments(filter: { month?: string; projectId?: string;
       amount: payments.amount,
       kind: payments.kind,
       installmentId: payments.installmentId,
+      subscriptionId: payments.subscriptionId,
+      subscriptionLabel: sql<string | null>`coalesce(${services.name}, nullif(${subscriptions.plan}, ''))`,
       method: payments.method,
       notes: payments.notes,
       projectId: payments.projectId,
@@ -164,6 +179,8 @@ export async function listPayments(filter: { month?: string; projectId?: string;
     .leftJoin(clients, eq(payments.clientId, clients.id))
     .leftJoin(projectClient, eq(projects.clientId, projectClient.id))
     .leftJoin(partners, eq(payments.receivedBy, partners.id))
+    .leftJoin(subscriptions, eq(payments.subscriptionId, subscriptions.id))
+    .leftJoin(services, eq(subscriptions.serviceId, services.id))
     .where(and(...conds))
     .orderBy(desc(payments.date), desc(payments.createdAt))
     .limit(limit);

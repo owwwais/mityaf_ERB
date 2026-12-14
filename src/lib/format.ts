@@ -51,6 +51,14 @@ export function days(n: number): string {
   return `${num(d, 0)} ${d >= 3 && d <= 10 ? "أيام" : "يوماً"}`;
 }
 
+/** عدد دورات الفوترة: دورة واحدة، دورتين، 3 دورات، 12 دورة. */
+export function cycles(n: number): string {
+  const c = Math.max(Math.round(n), 0);
+  if (c === 1) return "دورة واحدة";
+  if (c === 2) return "دورتين";
+  return `${num(c, 0)} ${c >= 3 && c <= 10 ? "دورات" : "دورة"}`;
+}
+
 /** عدد الأسابيع بصيغته العربية الصحيحة: أسبوع، أسبوعان، 3 أسابيع، 11 أسبوعاً. */
 export function weeks(n: number): string {
   const w = Math.max(Math.ceil(n), 1);

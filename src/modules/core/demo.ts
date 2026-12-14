@@ -13,6 +13,7 @@ import {
   quotes,
   services,
   settings,
+  subscriptions,
   timeLogs,
   weeklyReviews,
 } from "@/db/schema";
@@ -329,13 +330,26 @@ export async function seedDemo(db: DB): Promise<void> {
     ])
     .returning({ id: installments.id });
 
+  // ── الاشتراكات ──
+  const [subCare, subMiad, subUnits] = await db
+    .insert(subscriptions)
+    .values([
+      { clientId: pCare.clientId, serviceId: svc("الشريك التقني (باقة شهرية)"), projectId: pCare.id, plan: "متابعة وتشغيل", amount: pCare.price, cycle: "monthly", startDate: on(-1, 3) },
+      { clientId: client("مكتب أفق للاستشارات"), serviceId: svc("منصة ميعاد"), plan: "الأساسية", amount: 149, cycle: "monthly", startDate: on(-2, 10) },
+      { clientId: client("مؤسسة الواحة العقارية"), serviceId: svc("منصة إدارة الوحدات والعقارات"), plan: "سنوي", amount: 1200, cycle: "yearly", startDate: on(-2, 8) },
+      { clientId: client("شركة مسار اللوجستية"), serviceId: svc("منصة حكيم"), plan: "تجربة مجانية", amount: 299, cycle: "monthly", status: "trial", startDate: addDays(today, 20) },
+    ])
+    .returning({ id: subscriptions.id });
+
   // ── المقبوضات ──
   await db.insert(payments).values([
+    { date: on(-2, 10), amount: 149, clientId: client("مكتب أفق للاستشارات"), kind: "subscription", subscriptionId: subMiad.id, receivedBy: tech.id },
+    { date: on(-2, 8), amount: 1200, clientId: client("مؤسسة الواحة العقارية"), kind: "subscription", subscriptionId: subUnits.id, receivedBy: biz.id },
     { date: on(-3, 9), amount: half(pSite.price), projectId: pSite.id, clientId: pSite.clientId, kind: "down_payment", installmentId: siteDown.id, receivedBy: biz.id },
     { date: on(-2, 7), amount: pSite.price - half(pSite.price), projectId: pSite.id, clientId: pSite.clientId, kind: "final", installmentId: siteFinal.id, receivedBy: tech.id },
     { date: on(-2, 8), amount: half(pUnits.price), projectId: pUnits.id, clientId: pUnits.clientId, kind: "down_payment", installmentId: unitsDown.id, receivedBy: biz.id },
-    { date: on(-1, 3), amount: pCare.price, projectId: pCare.id, clientId: pCare.clientId, kind: "subscription", receivedBy: biz.id },
-    { date: on(0, 3), amount: pCare.price, projectId: pCare.id, clientId: pCare.clientId, kind: "subscription", receivedBy: biz.id },
+    { date: on(-1, 3), amount: pCare.price, projectId: pCare.id, clientId: pCare.clientId, kind: "subscription", subscriptionId: subCare.id, receivedBy: biz.id },
+    { date: on(0, 3), amount: pCare.price, projectId: pCare.id, clientId: pCare.clientId, kind: "subscription", subscriptionId: subCare.id, receivedBy: biz.id },
   ]);
 
   // ── المصروفات ──

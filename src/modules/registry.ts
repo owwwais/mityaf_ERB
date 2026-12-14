@@ -6,6 +6,7 @@ import {
   HandCoins,
   LayoutDashboard,
   Receipt,
+  Repeat2,
   Scale,
   Settings,
   Users,
@@ -39,6 +40,7 @@ export const MODULES: ModuleDef[] = [
 
   { id: "expenses", label: "المصروفات", href: "/expenses", icon: Receipt, group: "finance" },
   { id: "revenue", label: "الإيرادات", href: "/revenue", icon: HandCoins, group: "finance" },
+  { id: "subscriptions", label: "الاشتراكات", href: "/subscriptions", icon: Repeat2, group: "finance" },
   { id: "partners", label: "الشركاء والخزينة", href: "/partners", icon: Scale, group: "finance" },
   { id: "reports", label: "التقارير", href: "/reports", icon: BarChart3, group: "finance" },
 

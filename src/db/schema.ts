@@ -6,3 +6,4 @@ export * from "../modules/pricing/schema";
 export * from "../modules/projects/schema";
 export * from "../modules/finance/schema";
 export * from "../modules/meetings/schema";
+export * from "../modules/subscriptions/schema";

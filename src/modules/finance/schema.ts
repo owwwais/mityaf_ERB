@@ -3,6 +3,7 @@ import { createdAt, id, money } from "../../db/columns";
 import { partners, users } from "../core/schema";
 import { clients } from "../crm/schema";
 import { installments, projects } from "../projects/schema";
+import { subscriptions } from "../subscriptions/schema";
 
 export const expenseCategories = pgTable("expense_categories", {
   id: id(),
@@ -57,6 +58,8 @@ export const payments = pgTable(
     kind: text().notNull().default("down_payment"),
     /** القسط الذي تسدده الدفعة. فارغ = تملأ أقدم قسط غير مدفوع. */
     installmentId: uuid().references(() => installments.id, { onDelete: "set null" }),
+    /** الاشتراك الذي تجدده الدفعة. */
+    subscriptionId: uuid().references(() => subscriptions.id, { onDelete: "set null" }),
     /** فارغ = دخل حساب الشركة. غير فارغ = استلمه الشريك في حسابه الشخصي. */
     receivedBy: uuid().references(() => partners.id, { onDelete: "set null" }),
     method: text().notNull().default("transfer"),

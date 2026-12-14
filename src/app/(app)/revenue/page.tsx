@@ -107,6 +107,10 @@ export default async function RevenuePage({ searchParams }: { searchParams: Prom
                           <Link href={`/projects/${p.projectId}`} className="font-medium hover:underline">
                             {p.projectName}
                           </Link>
+                        ) : p.subscriptionId ? (
+                          <Link href="/subscriptions" className="font-medium hover:underline">
+                            اشتراك{p.subscriptionLabel ? `: ${p.subscriptionLabel}` : ""}
+                          </Link>
                         ) : (
                           <span className="font-medium">إيراد عام</span>
                         )}

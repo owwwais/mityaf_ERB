@@ -7,6 +7,7 @@ import { z } from "zod";
 import { getDb } from "@/db";
 import {
   clients,
+  contributions,
   expenseCategories,
   expenses,
   installments,
@@ -17,9 +18,11 @@ import {
   quotes,
   services,
   settings,
+  subscriptions,
   timeLogs,
   transfers,
   users,
+  weeklyReviews,
 } from "@/db/schema";
 import {
   clearLoginFailures,
@@ -316,7 +319,7 @@ export async function deleteService(id: string): Promise<ActionResult> {
 
 // ───────────────────────── تصفير البيانات ─────────────────────────
 
-/** يحذف كل الحركات (مصروفات، إيرادات، مشاريع، عروض، عملاء) ويبقي الإعدادات والشركاء والمستخدمين. */
+/** يحذف كل الحركات والسجلات (ومنها البيانات التجريبية) ويبقي الإعدادات والشركاء والمستخدمين والكتالوج. */
 export async function resetOperationalData(formData: FormData): Promise<ActionResult> {
   await requireAdmin();
   if (String(formData.get("confirm") ?? "").trim() !== "تصفير") {
@@ -328,12 +331,15 @@ export async function resetOperationalData(formData: FormData): Promise<ActionRe
     await tx.delete(transfers);
     await tx.delete(expenses);
     await tx.delete(payments);
+    await tx.delete(subscriptions);
     await tx.delete(installments);
     await tx.delete(projects);
     await tx.delete(quotes);
     await tx.delete(clients);
     await tx.delete(operatingCosts);
+    await tx.delete(weeklyReviews);
+    await tx.delete(contributions);
   });
   revalidatePath("/", "layout");
-  return { ok: true, message: "حُذفت كل الحركات. الإعدادات والشركاء والمستخدمون كما هم." };
+  return { ok: true, message: "حُذفت كل الحركات والسجلات. الإعدادات والشركاء والمستخدمون والكتالوج كما هي." };
 }

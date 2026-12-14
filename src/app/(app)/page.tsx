@@ -81,7 +81,7 @@ export default async function DashboardPage() {
       )}
 
       <div className="mb-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat label="إيراد الشهر" value={money(current.revenue, { digits: 0 })}>
+        <Stat label="إيراد الشهر" value={money(current.revenue, { digits: 0 })} hint={d.mrr > 0 ? `متكرر من الاشتراكات ${money(d.mrr, { digits: 0 })} شهرياً` : undefined}>
           <Meter value={current.revenue} max={target} status={revenueStatus} caption={target > 0 ? `${pct(reached)} من هدف ${money(target, { digits: 0 })}` : "لا هدف محدد"} />
         </Stat>
         <Stat label="المصروف التشغيلي" value={money(current.overhead, { digits: 0 })}>

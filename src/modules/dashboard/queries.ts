@@ -22,6 +22,7 @@ import { costModelFrom } from "../pricing/model";
 import { listQuotes } from "../pricing/queries";
 import { getReview } from "../meetings/queries";
 import { listProjects, scheduleOverview } from "../projects/queries";
+import { subscriptionSummary } from "../subscriptions/queries";
 
 /** أهداف لوحة المؤشرات الأسبوعية كما في خطة الـ90 يوماً. */
 export const WEEKLY_TARGETS = { newLeads: 5, quotesSent: 2, payingClients90d: 2, conversionPct: 30 };
@@ -38,7 +39,7 @@ export async function getDashboard() {
   const week = weekStart(today);
   const ninetyDaysAgo = addDays(today, -90);
 
-  const [settings, partners, series, categories, projects, clients, quotes, { settlement }, costs, recorded, concentration, recentExpenses, recentPayments, [weekHours], schedules, thisWeekReview] =
+  const [settings, partners, series, categories, projects, clients, quotes, { settlement }, costs, recorded, concentration, recentExpenses, recentPayments, [weekHours], schedules, thisWeekReview, subs] =
     await Promise.all([
       getSettings(),
       listPartners(),
@@ -56,6 +57,7 @@ export async function getDashboard() {
       db.select({ total: sumOf(timeLogs.hours) }).from(timeLogs).where(gte(timeLogs.date, week)),
       scheduleOverview(),
       getReview(week),
+      subscriptionSummary(),
     ]);
 
   const current = series[series.length - 1];
@@ -99,6 +101,17 @@ export async function getDashboard() {
           : `${late.length} أقساط متأخرة بمجموع ${fmt(late.reduce((s, i) => s + i.remaining, 0))} ${settings.currency}`,
       detail: late.length === 1 ? late[0].title : late.slice(0, 3).map((i) => `${i.projectName} (${days(i.daysLate)})`).join("، "),
       href: late.length === 1 ? `/projects/${late[0].projectId}` : "/revenue",
+    });
+  }
+  if (subs.overdue.length) {
+    alerts.push({
+      level: "warning",
+      title: `${subs.overdue.length === 1 ? "اشتراك متأخر" : `${subs.overdue.length} اشتراكات متأخرة`} بمجموع ${fmt(subs.overdueTotal)} ${settings.currency}`,
+      detail: subs.overdue
+        .slice(0, 3)
+        .map((r) => r.clientName ?? r.plan)
+        .join("، "),
+      href: "/subscriptions",
     });
   }
   const soon = installmentsDue.filter((i) => i.status === "due_soon");
@@ -203,6 +216,7 @@ export async function getDashboard() {
     kpis,
     alerts,
     activity,
+    mrr: subs.mrr,
     isEmpty: !projects.length && !clients.length && !recentExpenses.length && !recentPayments.length,
   };
 }
