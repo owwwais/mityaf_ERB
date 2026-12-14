@@ -52,7 +52,7 @@ export default async function RevenuePage({ searchParams }: { searchParams: Prom
         title="الإيرادات"
         description="ما دخل فعلاً (أساس نقدي): كل دفعة، من أي مشروع، ومن استلمها."
         actions={
-          <Modal trigger={<><Plus size={17} /> دفعة مستلمة</>} title="تسجيل دفعة مستلمة">
+          <Modal trigger={<><Plus size={17} /> دفعة مستلمة</>} title="تسجيل دفعة مستلمة" autoOpenParam="payment">
             <PaymentForm lookups={lookups} />
           </Modal>
         }

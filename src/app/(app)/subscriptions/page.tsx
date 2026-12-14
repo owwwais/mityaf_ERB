@@ -40,7 +40,7 @@ export default async function SubscriptionsPage() {
         title="الاشتراكات"
         description="الإيراد المتكرر: اشتراكات المنصات وباقات الشريك التقني. موعد الاستحقاق يتقدّم تلقائياً مع كل دفعة تُسجَّل."
         actions={
-          <Modal trigger={<><Plus size={17} /> اشتراك</>} title="اشتراك جديد" wide>
+          <Modal trigger={<><Plus size={17} /> اشتراك</>} title="اشتراك جديد" autoOpenParam="subscription" wide>
             <SubscriptionForm {...formProps} />
           </Modal>
         }

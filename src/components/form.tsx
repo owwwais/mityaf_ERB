@@ -3,6 +3,7 @@
 import {
   createContext,
   useContext,
+  useEffect,
   useRef,
   useState,
   useTransition,
@@ -14,6 +15,7 @@ import {
 } from "react";
 import { LoaderCircle, Trash2 } from "lucide-react";
 import type { ActionResult } from "@/lib/validation";
+import { dateLong, hijri } from "@/lib/format";
 import { undoDelete } from "@/modules/core/activity-actions";
 import { useConfirm, useToast } from "./feedback";
 import { useCloseModal } from "./modal";
@@ -186,11 +188,45 @@ export function NumberField({
   );
 }
 
-export function DateField({ label, name, hint, className, ...rest }: BaseProps & Omit<InputHTMLAttributes<HTMLInputElement>, "name" | "className" | "type">) {
+export function DateField({ label, name, hint, className, onChange, ...rest }: BaseProps & Omit<InputHTMLAttributes<HTMLInputElement>, "name" | "className" | "type">) {
   const invalid = useInvalid(name);
+  // معاينة التاريخ بالعربية مع الهجري: حقل التاريخ يعرض بصيغة المتصفح، وقد تلتبس الأيام بالأشهر.
+  const [value, setValue] = useState(String(rest.value ?? rest.defaultValue ?? ""));
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    // بعد حفظ نموذج يبقى مفتوحاً يُعاد ضبطه، فتعود المعاينة لقيمة الحقل الجديدة.
+    const form = inputRef.current?.form;
+    if (!form) return;
+    const onReset = () => setTimeout(() => setValue(inputRef.current?.value ?? ""), 0);
+    form.addEventListener("reset", onReset);
+    return () => form.removeEventListener("reset", onReset);
+  }, []);
+  const valid = /^\d{4}-\d{2}-\d{2}$/.test(value);
+  const preview = valid ? (
+    <span className="block">
+      {dateLong(value)} · <span className="whitespace-nowrap">{hijri(value)}</span>
+    </span>
+  ) : null;
   return (
-    <FieldShell label={label} name={name} hint={hint} className={className}>
-      <input id={`f-${name}`} name={name} type="date" className="input" aria-invalid={invalid} {...rest} />
+    <FieldShell
+      label={label}
+      name={name}
+      hint={preview || hint ? <>{preview}{hint && <span className="block">{hint}</span>}</> : undefined}
+      className={className}
+    >
+      <input
+        ref={inputRef}
+        id={`f-${name}`}
+        name={name}
+        type="date"
+        className="input"
+        aria-invalid={invalid}
+        onChange={(e) => {
+          setValue(e.currentTarget.value);
+          onChange?.(e);
+        }}
+        {...rest}
+      />
     </FieldShell>
   );
 }

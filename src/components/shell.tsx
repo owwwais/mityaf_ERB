@@ -5,8 +5,10 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { LogOut, Menu, Plus, X } from "lucide-react";
 import { GROUP_LABELS, MODULES, type ModuleGroup } from "@/modules/registry";
+import { CommandPalette, PaletteTrigger } from "./command-palette";
 import { FeedbackProvider } from "./feedback";
 import { Modal } from "./modal";
+import { ThemeToggle } from "./theme";
 import { BrandLogo, cx } from "./ui";
 
 const GROUPS: ModuleGroup[] = ["main", "finance", "work", "system"];
@@ -73,6 +75,7 @@ function UserBox({ name, logout }: { name: string; logout: () => Promise<void> }
         {name.trim().charAt(0) || "؟"}
       </span>
       <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">{name}</span>
+      <ThemeToggle />
       <form action={logout}>
         <button type="submit" className="btn btn-ghost btn-icon size-9" aria-label="تسجيل الخروج" title="تسجيل الخروج">
           <LogOut size={17} className="-scale-x-100" />
@@ -113,6 +116,9 @@ export function AppShell({
         {/* Desktop sidebar */}
         <aside className="no-print fixed inset-y-0 start-0 z-30 hidden w-64 flex-col border-e border-line bg-surface lg:flex">
           <Brand company={company} />
+          <div className="px-3 pt-4">
+            <PaletteTrigger />
+          </div>
           <Nav />
           <UserBox name={userName} logout={logout} />
         </aside>
@@ -124,6 +130,7 @@ export function AppShell({
           </button>
           <BrandLogo height={22} />
           {current && <span className="truncate border-s border-line ps-3 text-sm text-ink-2">{current.label}</span>}
+          <PaletteTrigger compact />
         </header>
 
         {/* Mobile drawer */}
@@ -151,6 +158,7 @@ export function AppShell({
             {quickExpense}
           </Modal>
         )}
+        <CommandPalette />
       </div>
     </FeedbackProvider>
   );

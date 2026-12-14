@@ -46,14 +46,34 @@ export function ProjectForm({ project, clients, partners, today }: { project?: P
   );
 }
 
-export function TimeLogForm({ projectId, partners, myPartnerId, today }: { projectId: string; partners: Option[]; myPartnerId: string | null; today: string }) {
+type TimeLogValues = { id: string; date: string; hours: number; note: string; partnerId: string | null };
+
+export function TimeLogForm({
+  projectId,
+  partners,
+  myPartnerId,
+  today,
+  log,
+}: {
+  projectId: string;
+  partners: Option[];
+  myPartnerId: string | null;
+  today: string;
+  log?: TimeLogValues;
+}) {
   return (
-    <ActionForm action={saveTimeLog} submitLabel="تسجيل الساعات" keepOpen className="grid gap-4 sm:grid-cols-2">
+    <ActionForm
+      action={saveTimeLog.bind(null, log?.id ?? null)}
+      submitLabel={log ? "حفظ التعديل" : "تسجيل الساعات"}
+      // التسجيل المتتابع يبقي النافذة مفتوحة؛ التعديل يغلقها.
+      keepOpen={!log}
+      className="grid gap-4 sm:grid-cols-2"
+    >
       <input type="hidden" name="projectId" value={projectId} />
-      <NumberField label="الساعات" name="hours" suffix="س" autoFocus required />
-      <DateField label="التاريخ" name="date" defaultValue={today} max={today} required />
-      <SelectField label="الشريك" name="partnerId" options={partners} defaultValue={myPartnerId ?? partners[0]?.value} />
-      <TextField label="ماذا أُنجز؟" name="note" />
+      <NumberField label="الساعات" name="hours" suffix="س" defaultValue={log?.hours} required />
+      <DateField label="التاريخ" name="date" defaultValue={log?.date ?? today} max={today} required />
+      <SelectField label="الشريك" name="partnerId" options={partners} defaultValue={log?.partnerId ?? myPartnerId ?? partners[0]?.value} />
+      <TextField label="ماذا أُنجز؟" name="note" defaultValue={log?.note} />
     </ActionForm>
   );
 }

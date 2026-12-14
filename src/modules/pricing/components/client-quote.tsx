@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { BrandLogo, SpectrumBar } from "@/components/ui";
-import { date, money, num, pct, weeks } from "@/lib/format";
+import { date, hijri, money, num, pct, weeks } from "@/lib/format";
 import { clientBreakdown, type QuoteInput, type QuoteResult } from "../engine";
 
 export type ClientQuoteData = {
@@ -58,7 +58,9 @@ export function ClientQuote({ quote, settings, footer }: { quote: ClientQuoteDat
             <p className="text-ink-2">
               رقم العرض: <span dir="ltr" className="font-mono text-[13px]">{quote.number}</span>
             </p>
-            <p className="text-ink-2">التاريخ: {date(quote.issuedAt)}</p>
+            <p className="text-ink-2">
+              التاريخ: {date(quote.issuedAt)} <span className="text-ink-3">· {hijri(quote.issuedAt)}</span>
+            </p>
             {quote.validUntil && <p className="text-ink-2">صالح حتى: {date(quote.validUntil)}</p>}
           </div>
         </header>

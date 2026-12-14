@@ -32,7 +32,7 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
         title="العملاء"
         description="من المنشأة المحتملة إلى العقد: مرحلة كل عميل، وما المطلوب بعدها، ومتى."
         actions={
-          <Modal trigger={<><Plus size={17} /> عميل جديد</>} title="عميل جديد" wide>
+          <Modal trigger={<><Plus size={17} /> عميل جديد</>} title="عميل جديد" autoOpenParam="client" wide>
             <ClientForm />
           </Modal>
         }
@@ -73,7 +73,7 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
                   const meta = stageMeta(c.stage);
                   const overdue = meta.open && c.followUpDate != null && c.followUpDate <= today;
                   return (
-                    <tr key={c.id}>
+                    <tr key={c.id} id={`client-${c.id}`}>
                       <td className="min-w-48">
                         <span className="font-medium">{c.name}</span>
                         <span className="block text-xs text-ink-3">

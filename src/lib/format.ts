@@ -86,6 +86,16 @@ export function date(iso: string | null | undefined): string {
 export function dateShort(iso: string | null | undefined): string {
   return iso ? dateShortFmt.format(toDate(iso)) : "—";
 }
+const hijriFmt = new Intl.DateTimeFormat("ar-SA-u-ca-islamic-umalqura-nu-latn", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+/** 5 رجب 1448 هـ — بتقويم أم القرى المعتمد في المملكة. */
+export function hijri(iso: string | null | undefined): string {
+  return iso ? hijriFmt.format(toDate(iso)) : "—";
+}
+const longFmt = new Intl.DateTimeFormat("ar-SA-u-ca-gregory-nu-latn", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+/** الاثنين، 14 ديسمبر 2026 */
+export function dateLong(iso: string | null | undefined): string {
+  return iso ? longFmt.format(toDate(iso)) : "—";
+}
 /** "2026-11" → نوفمبر 2026 */
 export function monthLabel(month: string): string {
   return monthFmt.format(toDate(`${month}-01`));

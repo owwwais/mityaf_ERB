@@ -4,7 +4,7 @@ import { ArrowDownLeft, ArrowUpRight, Calculator, ChevronLeft, FolderKanban, Plu
 import { BarList, Meter, PairedBars, type MeterStatus } from "@/components/charts";
 import { Modal } from "@/components/modal";
 import { Alert, Badge, Card, EmptyState, PageHeader, Stat } from "@/components/ui";
-import { dateShort, hours, money, monthLabel, monthShort, pct } from "@/lib/format";
+import { dateLong, dateShort, hijri, hours, money, monthLabel, monthShort, pct, todayISO } from "@/lib/format";
 import { requireUser } from "@/lib/auth";
 import { getDashboard, WEEKLY_TARGETS } from "@/modules/dashboard/queries";
 import { ExpenseForm } from "@/modules/finance/components/forms";
@@ -45,7 +45,7 @@ export default async function DashboardPage() {
     <>
       <PageHeader
         title={`أهلاً ${user.name.split(" ")[0]}`}
-        description={`${monthLabel(d.month)} — أين وصلت الشركة هذا الشهر، وما الذي يحتاج قراراً.`}
+        description={`${dateLong(todayISO())} · ${hijri(todayISO())} — أين وصلت الشركة هذا الشهر، وما الذي يحتاج قراراً.`}
         actions={
           <>
             <Link href="/pricing/new" className="btn btn-secondary">
@@ -63,7 +63,7 @@ export default async function DashboardPage() {
           <ol className="grid gap-3 sm:grid-cols-3">
             {[
               { href: "/expenses/recurring", icon: Repeat, title: "١. التكاليف المتكررة", text: "استضافة، نطاقات، أدوات. منها تُحسب تكلفة الساعة." },
-              { href: "/settings", icon: FolderKanban, title: "٢. ساعاتكما وسعر وقتكما", text: "الطاقة الأسبوعية والسعر الحقيقي لساعة كل شريك." },
+              { href: "/settings?tab=team", icon: FolderKanban, title: "٢. ساعاتكما وسعر وقتكما", text: "الطاقة الأسبوعية والسعر الحقيقي لساعة كل شريك." },
               { href: "/pricing/new", icon: Calculator, title: "٣. أول عرض سعر", text: "أدخل بنود العمل ودَع النظام يقترح السعر." },
             ].map((s) => (
               <li key={s.href}>

@@ -23,8 +23,11 @@ import { ScheduleCard } from "@/modules/projects/components/schedule-card";
 
 export const metadata: Metadata = { title: "مشروع" };
 
-export default async function ProjectPage({ params }: { params: Promise<{ id: string }> }) {
+const LOGS_SHOWN = 15;
+
+export default async function ProjectPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ logs?: string }> }) {
   const { id } = await params;
+  const allLogs = (await searchParams).logs === "all";
   const project = await getProject(id);
   if (!project) notFound();
 
@@ -153,19 +156,31 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
                     </tr>
                   </thead>
                   <tbody>
-                    {logs.map((l) => (
+                    {(allLogs ? logs : logs.slice(0, LOGS_SHOWN)).map((l) => (
                       <tr key={l.id}>
                         <td className="whitespace-nowrap text-ink-2">{dateShort(l.date)}</td>
                         <td className="whitespace-nowrap">{l.partnerName}</td>
                         <td className="text-ink-2">{l.note || "—"}</td>
                         <td className="cell-num font-semibold">{hours(l.hours)}</td>
                         <td className="cell-actions">
-                          <DeleteButton action={deleteTimeLog.bind(null, l.id)} undoable />
+                          <div className="flex items-center">
+                            <Modal trigger={<Pencil size={15} />} triggerClassName="btn btn-ghost btn-icon text-ink-3" triggerLabel="تعديل" title="تعديل سجل ساعات">
+                              <TimeLogForm projectId={project.id} partners={lookups.partners} myPartnerId={lookups.myPartnerId} today={lookups.today} log={l} />
+                            </Modal>
+                            <DeleteButton action={deleteTimeLog.bind(null, l.id)} undoable />
+                          </div>
                         </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
+              </div>
+            )}
+            {logs.length > LOGS_SHOWN && (
+              <div className="border-t border-line px-5 py-3 text-center">
+                <Link href={allLogs ? `/projects/${project.id}` : `/projects/${project.id}?logs=all`} scroll={false} className="text-sm font-semibold text-primary-ink hover:underline">
+                  {allLogs ? "عرض الأحدث فقط" : `عرض كل السجل (${logs.length} جلسة)`}
+                </Link>
               </div>
             )}
           </Card>

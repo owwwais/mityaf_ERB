@@ -46,7 +46,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
         title="المشاريع"
         description="كل مشروع بسعره وساعاته وما حُصّل منه. الساعات الفعلية هي ما يصحّح التسعير القادم."
         actions={
-          <Modal trigger={<><Plus size={17} /> مشروع جديد</>} title="مشروع جديد" description="المشاريع القادمة من عرض سعر مقبول تُنشأ تلقائياً من صفحة العرض." wide>
+          <Modal trigger={<><Plus size={17} /> مشروع جديد</>} title="مشروع جديد" autoOpenParam="project" description="المشاريع القادمة من عرض سعر مقبول تُنشأ تلقائياً من صفحة العرض." wide>
             <ProjectForm clients={clients} partners={partnerOptions(partners)} today={todayISO()} />
           </Modal>
         }
@@ -81,11 +81,11 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
               <thead>
                 <tr>
                   <th>المشروع</th>
-                  <th>الحالة</th>
-                  <th>الساعات</th>
-                  <th>التحصيل</th>
+                  <th className="max-md:hidden">الحالة</th>
+                  <th className="max-md:hidden">الساعات</th>
+                  <th className="max-md:hidden">التحصيل</th>
                   <th className="cell-num">السعر</th>
-                  <th>التسليم</th>
+                  <th className="max-sm:hidden">التسليم</th>
                 </tr>
               </thead>
               <tbody>
@@ -102,9 +102,16 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                           {p.clientName ?? "بلا عميل"} · {p.type === "joint" ? "مشترك" : "فردي"}
                           {p.billing === "monthly" && ` · ${BILLING.monthly}`}
                         </span>
+                        {/* على الجوال: الحالة والساعات والتحصيل في سطر واحد بدل أعمدة تحتاج تمريراً أفقياً */}
+                        <span className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-3 md:hidden">
+                          <Badge tone={meta.tone}>{meta.label}</Badge>
+                          <span className={overrun ? "font-semibold text-danger" : undefined}>{hours(p.hoursLogged)} / {hours(p.estimatedHours)}</span>
+                          <span>حُصّل {money(p.collected, { digits: 0 })}</span>
+                          {(overdueBy.get(p.id) ?? 0) > 0 && <span className="font-semibold text-danger">متأخر {money(overdueBy.get(p.id) ?? 0, { digits: 0 })}</span>}
+                        </span>
                       </td>
-                      <td><Badge tone={meta.tone}>{meta.label}</Badge></td>
-                      <td className="whitespace-nowrap">
+                      <td className="max-md:hidden"><Badge tone={meta.tone}>{meta.label}</Badge></td>
+                      <td className="whitespace-nowrap max-md:hidden">
                         <span className="text-[13px]">
                           {hours(p.hoursLogged)} <span className="text-ink-3">/ {hours(p.estimatedHours)}</span>
                           {overrun && (
@@ -115,7 +122,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                         </span>
                         {p.billing === "one_time" && <Bar value={p.hoursLogged} max={p.estimatedHours} danger={overrun} />}
                       </td>
-                      <td className="whitespace-nowrap">
+                      <td className="whitespace-nowrap max-md:hidden">
                         <span className="text-[13px]">
                           {money(p.collected, { digits: 0 })}
                           {p.billing === "one_time" && <span className="text-ink-3"> / {money(p.price, { digits: 0 })}</span>}
@@ -131,7 +138,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                         {money(p.price, { digits: 0 })}
                         {p.billing === "monthly" && <span className="block text-xs font-normal text-ink-3">شهرياً</span>}
                       </td>
-                      <td className="whitespace-nowrap text-ink-2">{date(p.dueDate)}</td>
+                      <td className="whitespace-nowrap text-ink-2 max-sm:hidden">{date(p.dueDate)}</td>
                     </tr>
                   );
                 })}

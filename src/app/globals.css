@@ -121,8 +121,9 @@
   --shadow-lg: 0 20px 44px -20px #1115144d;
 }
 
+/* المظهر الداكن: يتبع الجهاز ما لم يختر المستخدم مظهراً (data-theme على <html>). */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     color-scheme: dark;
     --bg: #111514;
     --surface: #202725;
@@ -161,6 +162,64 @@
 
     --shadow-lg: 0 24px 56px -24px #000000d9;
   }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #111514;
+  --surface: #202725;
+  --tile: #262e2b;
+  --text: #e6e8e4;
+  --text-strong: #fbfbf9;
+  --text-2: #b8c2c1;
+  --text-3: #878e8b;
+  --border: #e6e8e424;
+  --border-strong: #e6e8e461;
+  --accent: #5e90be;
+  --business-ink: #748fa9;
+  --code-ink: #5e90be;
+  --programs-ink: #4c9990;
+  --lens-ink: #c9826c;
+
+  --surface-2: color-mix(in srgb, var(--text-strong) 7%, var(--surface));
+  --primary-soft: color-mix(in srgb, var(--accent) 18%, var(--surface));
+  --primary-ink: #86b0d8;
+
+  --success: #6db3aa;
+  --warning: #d9a548;
+  --danger: #e59585;
+  --info: #86b0d8;
+  --success-soft: color-mix(in srgb, var(--success) 14%, var(--surface));
+  --warning-soft: color-mix(in srgb, var(--warning) 14%, var(--surface));
+  --danger-soft: color-mix(in srgb, var(--danger) 14%, var(--surface));
+  --info-soft: color-mix(in srgb, var(--info) 14%, var(--surface));
+
+  --series-1: #5591cf;
+  --series-2: #c97656;
+  --status-good: #4fae9b;
+  --status-warning: #e0b04a;
+  --status-critical: #e06a52;
+  --grid: #e6e8e41a;
+
+  --shadow-lg: 0 24px 56px -24px #000000d9;
+}
+
+/* الشعار: نسخة بيضاء على الخلفية الداكنة */
+.logo-on-dark {
+  display: none;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .logo-on-dark {
+    display: inline;
+  }
+  :root:not([data-theme="light"]) .logo-on-light {
+    display: none;
+  }
+}
+:root[data-theme="dark"] .logo-on-dark {
+  display: inline;
+}
+:root[data-theme="dark"] .logo-on-light {
+  display: none;
 }
 
 @theme inline {
@@ -309,6 +368,12 @@
   .table tbody tr {
     @apply transition-colors hover:bg-surface-2/60;
   }
+  /* الصف الذي وصل إليه المستخدم من البحث (رابط ينتهي بـ #id) */
+  .table tbody tr:target,
+  .table tbody tr[data-highlight] {
+    @apply bg-primary-soft;
+    scroll-margin-block: 6rem;
+  }
   .table .cell-num {
     @apply text-end whitespace-nowrap tabular-nums;
   }
@@ -349,6 +414,18 @@
 .viz-col:hover .viz-tip,
 .viz-col:focus-visible .viz-tip {
   opacity: 1;
+}
+
+dialog.palette {
+  @apply mx-auto mt-[12vh] mb-auto w-[min(40rem,calc(100vw-1.5rem))] max-w-none overflow-hidden rounded-lg border border-line bg-surface p-0 text-ink shadow-pop;
+  max-height: min(34rem, calc(100dvh - 14vh));
+}
+dialog.palette[open] {
+  display: flex;
+  flex-direction: column;
+}
+dialog.palette::backdrop {
+  background: color-mix(in srgb, #111514 45%, transparent);
 }
 
 dialog.modal {

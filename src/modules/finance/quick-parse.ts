@@ -2,6 +2,7 @@
 // مثال: «120 دولار فيقما أمس» أو «عبدالله دفع 85 ضيافة اجتماع عميل كاش».
 // النتيجة اقتراح يملأ النموذج ويراجعه المستخدم قبل الحفظ.
 
+import { normalizeArabic } from "../../lib/arabic";
 import { addDays } from "../../lib/format";
 import { toLatinDigits } from "../../lib/validation";
 import type { Currency, Method } from "./constants";
@@ -28,17 +29,7 @@ export type QuickParse = {
   method: Method | null;
 };
 
-/** يوحّد الكتابة للمقارنة: بلا تشكيل ولا تطويل، والهمزات والتاء المربوطة والألف المقصورة موحّدة. */
-export function normalizeArabic(s: string): string {
-  return s
-    .toLowerCase()
-    .replace(/[ً-ٰٟـ]/g, "")
-    .replace(/[أإآٱ]/g, "ا")
-    .replace(/ة/g, "ه")
-    .replace(/ى/g, "ي")
-    .replace(/ؤ/g, "و")
-    .replace(/ئ/g, "ي");
-}
+export { normalizeArabic };
 
 const CURRENCY_WORDS: [Currency, string[]][] = [
   ["USD", ["$", "دولار", "دولارات", "usd", "dollar", "dollars"]],

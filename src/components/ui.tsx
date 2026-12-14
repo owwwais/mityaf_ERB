@@ -143,11 +143,15 @@ export function BrandLogo({ height = 30, alwaysLight }: { height?: number; alway
   // نسبة أبعاد الشعار الأساسي ≈ 3.87 : 1
   const width = Math.round(height * 3.87);
   return (
-    <picture>
-      {!alwaysLight && <source srcSet="/brand/primary-ar-white.svg" media="(prefers-color-scheme: dark)" />}
+    <>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/brand/primary-ar.svg" alt="مطياف" width={width} height={height} style={{ height, width: "auto" }} />
-    </picture>
+      <img src="/brand/primary-ar.svg" alt="مطياف" width={width} height={height} style={{ height, width: "auto" }} className={alwaysLight ? undefined : "logo-on-light"} />
+      {!alwaysLight && (
+        // يظهر بدلاً من الشعار الداكن عند المظهر الداكن (من الجهاز أو من اختيار المستخدم)، انظر globals.css.
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src="/brand/primary-ar-white.svg" alt="مطياف" width={width} height={height} style={{ height, width: "auto" }} className="logo-on-dark" />
+      )}
+    </>
   );
 }
 

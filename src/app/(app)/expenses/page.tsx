@@ -138,7 +138,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
               </thead>
               <tbody>
                 {rows.map((e) => (
-                  <tr key={e.id}>
+                  <tr key={e.id} id={`expense-${e.id}`}>
                     <td className="whitespace-nowrap text-ink-2 max-md:hidden">{dateShort(e.date)}</td>
                     <td className="md:min-w-44">
                       <span className="font-medium">{e.description}</span>

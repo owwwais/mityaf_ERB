@@ -77,15 +77,24 @@ const timeLogSchema = z.object({
   note: zText(300),
 });
 
-export async function saveTimeLog(formData: FormData): Promise<ActionResult> {
+export async function saveTimeLog(id: string | null, formData: FormData): Promise<ActionResult> {
   const user = await requireUser();
   const parsed = timeLogSchema.safeParse(formObject(formData));
   if (!parsed.success) return invalid(parsed.error);
   const db = await getDb();
-  const [row] = await db.insert(timeLogs).values(parsed.data).returning({ id: timeLogs.id });
-  await audit(actorOf(user), { action: "create", entity: "time_log", entityId: row.id, summary: `سجّل ${parsed.data.hours} ساعة${parsed.data.note ? `: ${parsed.data.note}` : ""}` });
+  let logId = id;
+  if (id) {
+    const [row] = await db.update(timeLogs).set(parsed.data).where(eq(timeLogs.id, id)).returning({ id: timeLogs.id });
+    if (!row) return fail("السجل غير موجود.");
+  } else [{ id: logId }] = await db.insert(timeLogs).values(parsed.data).returning({ id: timeLogs.id });
+  await audit(actorOf(user), {
+    action: id ? "update" : "create",
+    entity: "time_log",
+    entityId: logId,
+    summary: `${id ? "عدّل سجل" : "سجّل"} ${parsed.data.hours} ساعة${parsed.data.note ? `: ${parsed.data.note}` : ""}`,
+  });
   refresh();
-  return { ok: true };
+  return { ok: true, message: id ? "حُفظ التعديل" : `سُجّلت ${parsed.data.hours} ساعة` };
 }
 
 export async function deleteTimeLog(id: string): Promise<ActionResult> {

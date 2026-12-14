@@ -4,6 +4,12 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { X } from "lucide-react";
 import { cx } from "./ui";
 
+/** حدث يفتح نافذة لها autoOpenParam مطابق، من أي مكان في الصفحة. */
+export const QUICK_OPEN_EVENT = "mityaf:quick-open";
+export function openQuickModal(param: string) {
+  window.dispatchEvent(new CustomEvent(QUICK_OPEN_EVENT, { detail: param }));
+}
+
 const CloseContext = createContext<(() => void) | null>(null);
 
 /** يغلق النافذة المحيطة إن وُجدت (تستخدمه النماذج بعد الحفظ). */
@@ -42,6 +48,14 @@ export function Modal({
     url.searchParams.delete("quick");
     window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
     setOpen(true);
+  }, [autoOpenParam]);
+
+  useEffect(() => {
+    // لوحة الأوامر تفتح النافذة مباشرة إن كانت صفحتها معروضة أصلاً، بلا تنقّل.
+    if (!autoOpenParam) return;
+    const onQuick = (e: Event) => (e as CustomEvent<string>).detail === autoOpenParam && setOpen(true);
+    window.addEventListener(QUICK_OPEN_EVENT, onQuick);
+    return () => window.removeEventListener(QUICK_OPEN_EVENT, onQuick);
   }, [autoOpenParam]);
 
   const close = useCallback(() => ref.current?.close(), []);
