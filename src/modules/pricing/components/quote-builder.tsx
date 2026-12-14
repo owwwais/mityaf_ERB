@@ -2,15 +2,17 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useConfirm } from "@/components/feedback";
+import { useConfirm, useToast } from "@/components/feedback";
 import { useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
-import { Check, ExternalLink, LoaderCircle, Plus, Printer, RotateCcw, Send, X } from "lucide-react";
+import { Check, Circle, Copy, ExternalLink, LayoutTemplate, LoaderCircle, Plus, Printer, RotateCcw, Send, X } from "lucide-react";
 import type { Option } from "@/components/form";
 import { Alert, Badge, Row, SpectrumBar, cx } from "@/components/ui";
-import { hours as fmtHours, money, num, pct, weeks as fmtWeeks } from "@/lib/format";
+import { ITEMS, countOf, hours as fmtHours, money, num, pct, weeks as fmtWeeks } from "@/lib/format";
 import { parseNumber } from "@/lib/validation";
-import { acceptQuote, saveQuote, setQuoteStatus, type QuotePayload } from "../actions";
-import { clientBreakdown, computeQuote, type CostModel, type PricingRules, type QuoteInput, type QuoteResult, type Workload } from "../engine";
+import { acceptQuote, duplicateQuote, saveQuote, saveServiceTemplate, setQuoteStatus, type QuotePayload } from "../actions";
+import { clientBreakdown, computeQuote, type CostModel, type PricingRules, type QuoteInput, type QuoteResult, type ServiceTemplate, type Workload } from "../engine";
+import { ALL_SERVICES, type ServiceAccuracy } from "../accuracy";
+import { missingRequired, sendChecklist } from "../checklist";
 import { QUOTE_STATUSES, RISK_OPTIONS, URGENCY_OPTIONS, type QuoteStatus } from "../model";
 import type { ScopeAnalysis } from "../../ai/scope";
 import { ScopeAssistant } from "./scope-assistant";
@@ -18,7 +20,7 @@ import { SharePanel, type ShareInfo } from "./share-panel";
 import { QuoteApprovalPanel } from "../../governance/components/approval";
 import type { QuoteApprovalView } from "../../governance/queries";
 
-type ServiceOption = { id: string; name: string; kind: string; baseValue: number; typicalHours: number };
+type ServiceOption = { id: string; name: string; kind: string; baseValue: number; typicalHours: number; template?: ServiceTemplate | null };
 
 export type QuoteDraft = Omit<QuotePayload, "inputs"> & { inputs: QuoteInput };
 
@@ -38,6 +40,9 @@ type Props = {
   aiEnabled?: boolean;
   /** حالة موافقة الشريك للعرض المحفوظ. null = لا يحتاج موافقة. */
   approval?: QuoteApprovalView | null;
+  /** دقة التقدير السابقة لكل خدمة ("*" للكل). */
+  accuracy?: Record<string, ServiceAccuracy>;
+  today?: string;
 };
 
 // ───────────────────────── حقول صغيرة ─────────────────────────
@@ -211,8 +216,9 @@ function PriceLadder({ result, minMarginPct, onPick }: { result: QuoteResult; mi
 
 // ───────────────────────── الحاسبة ─────────────────────────
 
-export function QuoteBuilder({ quoteId, number, status = "draft", projectId, initial, model, rules, workload, partners, clients, services, share, aiEnabled = false, approval = null }: Props) {
+export function QuoteBuilder({ quoteId, number, status = "draft", projectId, initial, model, rules, workload, partners, clients, services, share, aiEnabled = false, approval = null, accuracy = {}, today = "" }: Props) {
   const ask = useConfirm();
+  const toast = useToast();
   const router = useRouter();
   const [draft, setDraft] = useState<QuoteDraft>(initial);
   const [saved, setSaved] = useState(() => JSON.stringify(initial));
@@ -228,6 +234,26 @@ export function QuoteBuilder({ quoteId, number, status = "draft", projectId, ini
   const locked = status === "accepted";
   // الإرسال والمشاركة والقبول تنتظر موافقة الشريك إن احتاجها العرض بسعره المحفوظ.
   const held = !!approval && approval.state !== "approved";
+  const service = services.find((sv) => sv.id === draft.serviceId) ?? null;
+  const pastAccuracy = (draft.serviceId && accuracy[draft.serviceId]) || null;
+  const overallAccuracy = accuracy[ALL_SERVICES] ?? null;
+  const checklist = sendChecklist(
+    { ...draft, billing: inputs.billing, downPaymentPct: inputs.downPaymentPct, items: inputs.items },
+    result,
+    { today, marginOk: result.marginPct >= rules.minMarginPct - 0.05 || approval?.state === "approved" },
+  );
+  const checklistDone = checklist.filter((c) => c.ok).length;
+
+  /** يذكّر بما ينقص قبل أن يرى العميل العرض، ولا يمنع الإرسال. */
+  async function confirmSend(): Promise<boolean> {
+    const missing = missingRequired(checklist).filter((m) => m.key !== "margin");
+    if (!missing.length) return true;
+    return ask({
+      title: "ينقص العرض قبل إرساله",
+      body: `${missing.map((m) => m.todo).join("، ")}. العرض الناقص يفتح باب سوء الفهم مع العميل.`,
+      confirmLabel: "إرسال على أي حال",
+    });
+  }
   const monthly = inputs.billing === "monthly";
   const per = monthly ? " / شهر" : "";
 
@@ -268,6 +294,8 @@ export function QuoteBuilder({ quoteId, number, status = "draft", projectId, ini
     const service = services.find((s) => s.id === id);
     if (!service) return patch({ serviceId: null });
     const untouched = inputs.items.every((i) => !i.title && !i.hours);
+    // عرض جديد فارغ يبدأ من قالب الخدمة إن وُجد.
+    if (service.template && untouched && !draft.scopeIncluded.trim() && !draft.scopeExcluded.trim()) return applyTemplate(service);
     setDraft((d) => ({
       ...d,
       serviceId: id,
@@ -278,6 +306,53 @@ export function QuoteBuilder({ quoteId, number, status = "draft", projectId, ini
         items: untouched && service.typicalHours > 0 ? [{ title: service.name, hours: service.typicalHours, partnerId: null, acceptance: "" }] : d.inputs.items,
       },
     }));
+  }
+
+  function applyTemplate(service: ServiceOption) {
+    const t = service.template;
+    if (!t) return;
+    const known = new Set(partners.map((p) => p.value));
+    setDraft((d) => ({
+      ...d,
+      serviceId: service.id,
+      title: d.title || service.name,
+      scopeIncluded: t.scopeIncluded || d.scopeIncluded,
+      scopeExcluded: t.scopeExcluded || d.scopeExcluded,
+      inputs: {
+        ...d.inputs,
+        productValue: service.baseValue > 0 ? service.baseValue : d.inputs.productValue,
+        items: t.items.map((i) => ({ ...i, partnerId: i.partnerId && known.has(i.partnerId) ? i.partnerId : null })),
+        directCosts: t.directCosts,
+        riskPct: t.riskPct ?? d.inputs.riskPct,
+      },
+    }));
+  }
+
+  async function reapplyTemplate(service: ServiceOption) {
+    const ok = await ask({
+      title: `تطبيق قالب «${service.name}»؟`,
+      body: "يستبدل بنود العمل والتكاليف المباشرة والنطاق الحالية ببنود القالب.",
+      confirmLabel: "تطبيق القالب",
+    });
+    if (ok) applyTemplate(service);
+  }
+
+  function duplicate() {
+    startTransition(async () => {
+      const res = await duplicateQuote(quoteId!);
+      if (!res.ok) return setMessage({ ok: false, text: res.message });
+      toast("أُنشئت نسخة مسودة من العرض.");
+      router.push(`/pricing/${res.id}`);
+    });
+  }
+
+  function saveTemplate() {
+    startTransition(async () => {
+      const res = await saveServiceTemplate(quoteId!);
+      if (!res.ok) return setMessage({ ok: false, text: res.message });
+      toast(res.message ?? "حُفظ القالب.");
+      router.refresh();
+    });
   }
 
   function save(after?: (id: string) => Promise<void> | void) {
@@ -296,7 +371,8 @@ export function QuoteBuilder({ quoteId, number, status = "draft", projectId, ini
     });
   }
 
-  function changeStatus(next: "draft" | "sent" | "rejected") {
+  async function changeStatus(next: "draft" | "sent" | "rejected") {
+    if (next === "sent" && !(await confirmSend())) return;
     startTransition(async () => {
       const res = await setQuoteStatus(quoteId!, next);
       if (!res.ok) return setMessage({ ok: false, text: res.message });
@@ -336,7 +412,19 @@ export function QuoteBuilder({ quoteId, number, status = "draft", projectId, ini
       <fieldset disabled={locked} className="min-w-0 space-y-5">
         <Section step={1} title="العرض">
           <div className="grid gap-4 sm:grid-cols-2">
-            <Labeled label="الخدمة أو المنتج" htmlFor="q-service" hint="اختيار منتج جاهز يضيف قيمته فوق سعر الساعات.">
+            <Labeled
+              label="الخدمة أو المنتج"
+              htmlFor="q-service"
+              hint={
+                service?.template ? (
+                  <button type="button" className="inline-flex items-center gap-1 font-medium text-primary-ink underline-offset-2 hover:underline" onClick={() => reapplyTemplate(service)}>
+                    <LayoutTemplate size={13} aria-hidden /> طبّق قالب الخدمة ({countOf(service.template.items.length, ITEMS)})
+                  </button>
+                ) : (
+                  "اختيار منتج جاهز يضيف قيمته فوق سعر الساعات."
+                )
+              }
+            >
               <select id="q-service" className="input" value={draft.serviceId ?? ""} onChange={(e) => pickService(e.target.value)}>
                 <option value="">— اختر —</option>
                 {(["product", "service", "consulting"] as const).map((kind) => (
@@ -438,7 +526,25 @@ export function QuoteBuilder({ quoteId, number, status = "draft", projectId, ini
               <Chips label="هامش المخاطرة" options={RISK_OPTIONS} value={inputs.riskPct} onChange={(v) => patchInputs({ riskPct: v })} />
               <NumInput label="هامش المخاطرة ٪" value={inputs.riskPct} onChange={(n) => patchInputs({ riskPct: n ?? 0 })} suffix="٪" className="w-20" />
             </div>
-            <p className="mt-1.5 text-xs text-ink-3">تجاوز الساعات المقدّرة بأكثر من 20٪ يعني أن الخلل في التقدير لا في التنفيذ.</p>
+            {(() => {
+              const acc = pastAccuracy ?? overallAccuracy;
+              if (!acc) return <p className="mt-1.5 text-xs text-ink-3">تجاوز الساعات المقدّرة بأكثر من 20٪ يعني أن الخلل في التقدير لا في التنفيذ.</p>;
+              const scope = pastAccuracy ? `مشاريع «${service?.name}» المنتهية` : "مشاريعكم المنتهية";
+              const trend = acc.avgOverrunPct > 0 ? `تجاوزت تقديرها بمتوسط ${pct(acc.avgOverrunPct)}` : acc.avgOverrunPct < 0 ? `انتهت أسرع من تقديرها بمتوسط ${pct(-acc.avgOverrunPct)}` : "طابقت تقديرها";
+              return (
+                <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-relaxed text-ink-2">
+                  <span>
+                    {scope} ({acc.projects}) {trend}
+                    {acc.reliable ? "." : "، ومشروع واحد لا يصنع نمطاً."}
+                  </span>
+                  {acc.reliable && acc.suggestedRiskPct !== inputs.riskPct && (
+                    <button type="button" className="font-semibold text-primary-ink underline-offset-2 hover:underline" disabled={locked} onClick={() => patchInputs({ riskPct: acc.suggestedRiskPct })}>
+                      استخدم {pct(acc.suggestedRiskPct)}
+                    </button>
+                  )}
+                </p>
+              );
+            })()}
           </div>
         </Section>
 
@@ -701,6 +807,32 @@ export function QuoteBuilder({ quoteId, number, status = "draft", projectId, ini
           </div>
         )}
 
+        {quoteId && !locked && status !== "rejected" && (
+          <div className="card p-4">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold">قبل الإرسال</h3>
+              <span className={cx("text-xs font-medium", checklistDone === checklist.length ? "text-success" : "text-ink-3")}>
+                {checklistDone} من {checklist.length}
+              </span>
+            </div>
+            <ul className="space-y-1.5 text-[13px]" aria-label="فحص ما قبل الإرسال">
+              {checklist.map((c) => (
+                <li key={c.key} className="flex items-start gap-2">
+                  {c.ok ? (
+                    <Check size={15} className="mt-0.5 shrink-0 text-success" aria-label="مكتمل" />
+                  ) : (
+                    <Circle size={13} className={cx("mt-1 shrink-0", c.required ? "text-warning" : "text-ink-3")} aria-label={c.required ? "ناقص" : "مستحسن"} />
+                  )}
+                  <span className={cx(c.ok ? "text-ink-2" : "text-ink")}>
+                    {c.label}
+                    {!c.ok && c.hint && <span className="block text-xs text-ink-3">{c.hint}</span>}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
         {quoteId && (
           <div className="card space-y-2 p-4">
             {approval && !locked && !dirty && (
@@ -715,6 +847,7 @@ export function QuoteBuilder({ quoteId, number, status = "draft", projectId, ini
                   share={share}
                   clientName={clients.find((c) => c.value === draft.clientId)?.label ?? null}
                   disabled={dirty || (held && !share.url)}
+                  beforeCreate={confirmSend}
                 />
               </div>
             )}
@@ -745,6 +878,22 @@ export function QuoteBuilder({ quoteId, number, status = "draft", projectId, ini
                 {dirty && <p className="text-center text-xs text-ink-3">احفظ التعديلات أولاً لتفعيل هذه الأزرار.</p>}
               </>
             )}
+            <div className="flex gap-2 border-t border-line pt-2">
+              <button type="button" className="btn btn-ghost btn-sm flex-1" disabled={pending || dirty} onClick={duplicate}>
+                <Copy size={14} /> نسخ العرض
+              </button>
+              {service && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm flex-1"
+                  disabled={pending || dirty}
+                  onClick={saveTemplate}
+                  title={`يبدأ كل عرض جديد لـ«${service.name}» بهذه البنود والنطاق`}
+                >
+                  <LayoutTemplate size={14} /> {service.template ? "تحديث قالب الخدمة" : "حفظ كقالب للخدمة"}
+                </button>
+              )}
+            </div>
           </div>
         )}
       </aside>

@@ -130,6 +130,18 @@ export type QuoteItem = {
 };
 export type DirectCost = { title: string; amount: number };
 
+/** قالب خدمة: بنود العرض ونطاقه المعتاد، يُحفظ من عرض جيد ويبدأ منه العرض التالي. */
+export type ServiceTemplate = {
+  items: QuoteItem[];
+  directCosts: DirectCost[];
+  riskPct: number | null;
+  scopeIncluded: string;
+  scopeExcluded: string;
+  /** رقم العرض الذي حُفظ منه. */
+  savedFrom: string;
+  savedAt: string;
+};
+
 export type QuoteInput = {
   /** مقطوع لمرة واحدة، أو باقة شهرية (الساعات والتكاليف تُدخل للشهر الواحد). */
   billing: "one_time" | "monthly";

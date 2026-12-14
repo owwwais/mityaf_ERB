@@ -20,7 +20,20 @@ const when = (iso: string) =>
   );
 
 /** رابط العرض للعميل: إنشاؤه ونسخه وإرساله بواتساب، ومتى فتحه العميل. */
-export function SharePanel({ quoteId, share, clientName, disabled }: { quoteId: string; share: ShareInfo; clientName: string | null; disabled: boolean }) {
+export function SharePanel({
+  quoteId,
+  share,
+  clientName,
+  disabled,
+  beforeCreate,
+}: {
+  quoteId: string;
+  share: ShareInfo;
+  clientName: string | null;
+  disabled: boolean;
+  /** فحص قبل إنشاء الرابط؛ false يلغي الإنشاء. */
+  beforeCreate?: () => Promise<boolean>;
+}) {
   const router = useRouter();
   const ask = useConfirm();
   const [pending, startTransition] = useTransition();
@@ -47,7 +60,15 @@ export function SharePanel({ quoteId, share, clientName, disabled }: { quoteId: 
   if (!share.url) {
     return (
       <>
-        <button type="button" className="btn btn-primary w-full" disabled={pending || disabled} onClick={() => run(() => createShareLink(quoteId))}>
+        <button
+          type="button"
+          className="btn btn-primary w-full"
+          disabled={pending || disabled}
+          onClick={async () => {
+            if (beforeCreate && !(await beforeCreate())) return;
+            run(() => createShareLink(quoteId));
+          }}
+        >
           {pending ? <LoaderCircle size={16} className="animate-spin" /> : <Link2 size={16} />}
           إنشاء رابط للعميل
         </button>

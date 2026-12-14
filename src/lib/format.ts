@@ -160,3 +160,17 @@ export function weekStart(iso: string): string {
   const d = toDate(iso);
   return addDays(iso, -d.getUTCDay());
 }
+
+/**
+ * عدد مع معدوده بصيغته العربية الصحيحة: بند واحد، بندان، 3–10 بنود، 11–99 بنداً، 100 بند.
+ * forms: [مفرد، مثنى، جمع، تمييز مفرد منصوب].
+ */
+export function countOf(n: number, forms: readonly [one: string, two: string, few: string, many: string]): string {
+  const [one, two, few, many] = forms;
+  if (n === 1) return `${one} واحد`;
+  if (n === 2) return two;
+  const r = n % 100;
+  const word = r >= 3 && r <= 10 ? few : r >= 11 ? many : n === 0 ? few : one;
+  return `${isolate(String(n))} ${word}`;
+}
+export const ITEMS = ["بند", "بندان", "بنود", "بنداً"] as const;

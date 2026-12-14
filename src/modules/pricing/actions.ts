@@ -7,12 +7,12 @@ import { z } from "zod";
 import { getDb, type DB, type Tx } from "@/db";
 import { approvals, clients, quotes, services } from "@/db/schema";
 import { requireUser } from "@/lib/auth";
-import { todayISO } from "@/lib/format";
+import { ITEMS, addDays, countOf, todayISO } from "@/lib/format";
 import { fail, invalid, type ActionResult } from "@/lib/validation";
 import { AiError } from "../ai/client";
 import { analyzeScope, type ScopeAnalysis } from "../ai/scope";
 import { convertQuoteToProject } from "./convert";
-import { computeQuote } from "./engine";
+import { computeQuote, type ServiceTemplate } from "./engine";
 import { getPricingContext } from "./queries";
 import { actorOf, audit } from "../core/audit";
 import { quoteGate } from "../governance/gate";
@@ -199,6 +199,79 @@ export async function acceptQuote(quoteId: string): Promise<ActionResult> {
   }
   refresh();
   return { ok: true, id: projectId };
+}
+
+/** نسخة مسودة من العرض بأسعار اليوم: لنسخة ثانية للعميل نفسه، أو عرض مشابه لعميل آخر. */
+export async function duplicateQuote(quoteId: string): Promise<ActionResult> {
+  const user = await requireUser();
+  const db = await getDb();
+  const [quote] = await db.select().from(quotes).where(eq(quotes.id, quoteId)).limit(1);
+  if (!quote) return fail("العرض غير موجود.");
+  const { settings, model, rules, workload } = await getPricingContext();
+  const inputs = { ...quote.inputs, loadPct: workload.suggestedLoadPct };
+  const result = computeQuote(inputs, model, rules, workload);
+  const title = `${quote.title} (نسخة)`.slice(0, 200);
+  const id = await db.transaction(async (tx) => {
+    const number = await nextQuoteNumber(tx);
+    const [row] = await tx
+      .insert(quotes)
+      .values({
+        number,
+        title,
+        clientId: quote.clientId,
+        serviceId: quote.serviceId,
+        inputs,
+        result,
+        price: result.finalPrice,
+        totalHours: result.baseHours,
+        totalCost: result.totalCost,
+        marginPct: result.marginPct,
+        validUntil: addDays(todayISO(), settings.quoteValidityDays),
+        scopeIncluded: quote.scopeIncluded,
+        scopeExcluded: quote.scopeExcluded,
+        notes: quote.notes,
+        createdBy: user.id,
+      })
+      .returning({ id: quotes.id, number: quotes.number });
+    return row;
+  });
+  await audit(actorOf(user), { action: "create", entity: "quote", entityId: id.id, summary: `نسخ العرض ${quote.number} إلى ${id.number}`, amount: result.finalPrice });
+  refresh();
+  return { ok: true, id: id.id };
+}
+
+/** يحفظ بنود العرض ونطاقه قالباً لخدمته، ليبدأ منه العرض التالي. */
+export async function saveServiceTemplate(quoteId: string): Promise<ActionResult> {
+  const user = await requireUser();
+  const db = await getDb();
+  const [quote] = await db.select().from(quotes).where(eq(quotes.id, quoteId)).limit(1);
+  if (!quote) return fail("العرض غير موجود.");
+  if (!quote.serviceId) return fail("اختر خدمة للعرض أولاً.");
+  const items = quote.inputs.items.filter((i) => i.title.trim() || i.hours > 0);
+  if (!items.length) return fail("العرض بلا بنود عمل.");
+  const template: ServiceTemplate = {
+    items,
+    directCosts: quote.inputs.directCosts.filter((c) => c.title.trim() || c.amount > 0),
+    riskPct: quote.inputs.riskPct,
+    scopeIncluded: quote.scopeIncluded,
+    scopeExcluded: quote.scopeExcluded,
+    savedFrom: quote.number,
+    savedAt: todayISO(),
+  };
+  const [service] = await db.update(services).set({ template }).where(eq(services.id, quote.serviceId)).returning({ name: services.name });
+  if (!service) return fail("الخدمة غير موجودة.");
+  await audit(actorOf(user), { action: "update", entity: "service", entityId: quote.serviceId, summary: `حفظ بنود العرض ${quote.number} قالباً لخدمة «${service.name}»` });
+  refresh();
+  return { ok: true, message: `حُفظ قالباً لـ«${service.name}»: ${countOf(items.length, ITEMS)}.` };
+}
+
+export async function clearServiceTemplate(serviceId: string): Promise<ActionResult> {
+  const user = await requireUser();
+  const db = await getDb();
+  const [service] = await db.update(services).set({ template: null }).where(eq(services.id, serviceId)).returning({ name: services.name });
+  if (service) await audit(actorOf(user), { action: "update", entity: "service", entityId: serviceId, summary: `حذف قالب خدمة «${service.name}»` });
+  refresh();
+  return { ok: true, message: "حُذف القالب." };
 }
 
 // ───────────────────────── رابط العميل ─────────────────────────

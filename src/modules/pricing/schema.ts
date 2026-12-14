@@ -2,7 +2,7 @@ import { boolean, date, integer, jsonb, pgTable, text, timestamp, uuid } from "d
 import { createdAt, hours, id, money, pct } from "../../db/columns";
 import { users } from "../core/schema";
 import { clients } from "../crm/schema";
-import type { QuoteInput, QuoteResult } from "./engine";
+import type { QuoteInput, QuoteResult, ServiceTemplate } from "./engine";
 
 /** كتالوج الخدمات والمنتجات. baseValue = «القيمة الأدنى للمنتج» في قاعدة التسعير. */
 export const services = pgTable("services", {
@@ -12,6 +12,8 @@ export const services = pgTable("services", {
   description: text().notNull().default(""),
   baseValue: money().notNull().default(0),
   typicalHours: hours().notNull().default(0),
+  /** بنود ونطاق جاهزة لعروض هذه الخدمة. فارغ = بلا قالب. */
+  template: jsonb().$type<ServiceTemplate>(),
   active: boolean().notNull().default(true),
   sort: integer().notNull().default(0),
   createdAt: createdAt(),

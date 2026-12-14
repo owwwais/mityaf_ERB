@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 import { Pencil, Plus } from "lucide-react";
-import { ActionForm, CheckboxField, DeleteButton, NumberField, SelectField, TextAreaField, TextField } from "@/components/form";
+import { ActionButton, ActionForm, CheckboxField, DeleteButton, NumberField, SelectField, TextAreaField, TextField } from "@/components/form";
 import { Modal } from "@/components/modal";
 import { ThemePicker } from "@/components/theme";
 import { Alert, Badge, Card, PageHeader, Tabs } from "@/components/ui";
 import type { Partner, Service } from "@/db/schema";
 import { requireUser } from "@/lib/auth";
-import { hours, money, pct } from "@/lib/format";
+import { ITEMS, countOf, hours, money, pct } from "@/lib/format";
 import {
   changePassword,
   deleteCategory,
@@ -24,6 +24,7 @@ import { CURRENCIES, DEFAULT_FX, FOREIGN_CURRENCIES } from "@/modules/finance/co
 import { listCategories } from "@/modules/finance/queries";
 import { SERVICE_KINDS } from "@/modules/pricing/model";
 import { listServices } from "@/modules/pricing/queries";
+import { clearServiceTemplate } from "@/modules/pricing/actions";
 import { DEFAULT_SLA_HOURS } from "@/modules/support/sla";
 import { publicBaseUrl } from "@/lib/url";
 
@@ -306,6 +307,16 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                         <td className="min-w-56">
                           <span className="font-medium">{s.name}</span>
                           {s.description && <span className="block text-xs text-ink-3">{s.description}</span>}
+                          {s.template && (
+                            <span className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-ink-3">
+                              <span>
+                                قالب: {countOf(s.template.items.length, ITEMS)} من العرض <span dir="ltr">{s.template.savedFrom}</span>
+                              </span>
+                              <ActionButton action={clearServiceTemplate.bind(null, s.id)} confirm={`حذف قالب «${s.name}»؟ لا يتأثر أي عرض محفوظ.`} className="font-medium text-ink-2 underline-offset-2 hover:underline">
+                                حذف القالب
+                              </ActionButton>
+                            </span>
+                          )}
                         </td>
                         <td><Badge tone={s.kind === "product" ? "primary" : s.kind === "consulting" ? "info" : "neutral"}>{SERVICE_KINDS[s.kind]}</Badge></td>
                         <td className="cell-num text-ink-2">{s.typicalHours > 0 ? hours(s.typicalHours) : "—"}</td>
