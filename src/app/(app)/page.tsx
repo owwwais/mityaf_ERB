@@ -9,6 +9,7 @@ import { requireUser } from "@/lib/auth";
 import { getDashboard, WEEKLY_TARGETS } from "@/modules/dashboard/queries";
 import { ExpenseForm } from "@/modules/finance/components/forms";
 import { getFormLookups } from "@/modules/finance/lookups";
+import { InboxRow } from "@/modules/governance/components/approval";
 import { projectStatusMeta } from "@/modules/projects/constants";
 
 export const metadata: Metadata = { title: "لوحة القيادة" };
@@ -105,6 +106,33 @@ export default async function DashboardPage() {
           hint={`مستحقات لم تُحصَّل ${money(d.outstanding, { digits: 0 })}`}
         />
       </div>
+
+      {(d.approvals.forMe.length > 0 || d.approvals.mine.length > 0) && (
+        <div className="mb-5 grid items-start gap-5 lg:grid-cols-2">
+          {d.approvals.forMe.length > 0 && (
+            <Card
+              className={d.approvals.mine.length ? undefined : "lg:col-span-2"}
+              title={`بانتظار موافقتك (${d.approvals.forMe.length})`}
+              description={d.approvals.solo ? "لا يوجد حساب آخر في النظام، فتُعتمد الطلبات ذاتياً وتُسجَّل كذلك." : "طلبها شريكك، ولا تمضي حتى تقرر."}
+            >
+              <ul className="divide-y divide-line">
+                {d.approvals.forMe.map((item) => (
+                  <InboxRow key={item.id} item={item} decide />
+                ))}
+              </ul>
+            </Card>
+          )}
+          {d.approvals.mine.length > 0 && (
+            <Card className={d.approvals.forMe.length ? undefined : "lg:col-span-2"} title={`طلباتك عند شريكك (${d.approvals.mine.length})`}>
+              <ul className="divide-y divide-line">
+                {d.approvals.mine.map((item) => (
+                  <InboxRow key={item.id} item={item} decide={false} />
+                ))}
+              </ul>
+            </Card>
+          )}
+        </div>
+      )}
 
       {d.alerts.length > 0 && (
         <Card className="mb-5" title="يحتاج انتباهكما" description={`${d.alerts.length} تنبيه مشتق من الأرقام الحالية`}>

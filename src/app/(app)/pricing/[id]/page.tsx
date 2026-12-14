@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/ui";
 import { getBuilderProps } from "@/modules/pricing/builder-props";
 import { QuoteBuilder, type QuoteDraft } from "@/modules/pricing/components/quote-builder";
 import { getQuote } from "@/modules/pricing/queries";
+import { quoteApprovalView } from "@/modules/governance/queries";
 import { publicBaseUrl } from "@/lib/url";
 
 export const metadata: Metadata = { title: "عرض سعر" };
@@ -15,6 +16,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
   const [row, { blank, ...props }, base] = await Promise.all([getQuote(id), getBuilderProps(), publicBaseUrl()]);
   if (!row) notFound();
   const { quote } = row;
+  const approval = await quoteApprovalView(quote);
 
   const initial: QuoteDraft = {
     title: quote.title,
@@ -48,6 +50,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
           acceptedByName: quote.acceptedByName,
           acceptedAt: quote.acceptedAt?.toISOString() ?? null,
         }}
+        approval={approval}
         {...props}
       />
     </>

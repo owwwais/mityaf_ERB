@@ -160,6 +160,40 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                 <NumberField label="تنبيه تركّز الإيراد في عميل" name="clientConcentrationAlertPct" suffix="٪" defaultValue={settings.clientConcentrationAlertPct} />
               </ActionForm>
             </Card>
+            <Card title="موافقة الطرفين" description="ما لا يمضي إلا بموافقة الشريك الآخر">
+              <div id="approvals" className="scroll-mt-24" />
+              <ActionForm action={saveSettings.bind(null, "governance")} className="grid gap-4">
+                <NumberField
+                  label="حد موافقة المصروف"
+                  name="expenseApprovalThreshold"
+                  suffix="ر.س"
+                  defaultValue={settings.expenseApprovalThreshold}
+                  hint="مصروف بهذا المبلغ أو أكثر يُسجَّل فوراً ويُرسل لشريكك ليراجعه. صفر يوقف موافقة المصروفات."
+                />
+              </ActionForm>
+              <ul className="mt-4 list-disc space-y-1.5 ps-5 text-[13px] leading-relaxed text-ink-2">
+                <li>
+                  عرض سعر هامشه تحت {pct(settings.minMarginPct)} (الحد الأدنى في{" "}
+                  <a href={tabHref("pricing")} className="font-medium text-ink underline">
+                    التسعير
+                  </a>
+                  )، أو يُرسل والجدول ممتلئ: لا يُرسل ولا يُشارك ولا يُقبل قبل موافقة الشريك على سعره الحالي.
+                </li>
+                <li>يقرر الشريك الآخر، لا صاحب الطلب. أي تعديل في السعر بعد الموافقة يحتاج موافقة جديدة.</li>
+                <li>ينبّه النظام إن تجاوز متوسط ساعات شريك في آخر 4 أسابيع 120٪ من ساعاته المعلنة، أو نزل تحت 50٪.</li>
+              </ul>
+              {users.length < 2 && (
+                <div className="mt-4">
+                  <Alert level="warning">
+                    لا يوجد حساب لشريكك بعد، فتُعتمد الطلبات ذاتياً وتُسجَّل كذلك. أضف حسابه من تبويب{" "}
+                    <a href={tabHref("team")} className="font-semibold underline">
+                      الفريق
+                    </a>
+                    .
+                  </Alert>
+                </div>
+              )}
+            </Card>
             <Card title="توزيع العوائد" description="يُطبَّق على صافي كل مشروع بعد تكاليفه المباشرة">
               <ActionForm action={saveSettings.bind(null, "distribution")} className="grid gap-4 sm:grid-cols-3">
                 <NumberField label="خزينة الشركة" name="treasuryPct" suffix="٪" defaultValue={settings.treasuryPct} hint="من المشاريع المشتركة، قبل التوزيع." />

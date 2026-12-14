@@ -25,6 +25,8 @@ import {
 import { AiError, aiEnabled } from "../ai/client";
 import { extractReceipt } from "../ai/receipt";
 import { actorOf, audit, sar } from "../core/audit";
+import { getSettings } from "../core/queries";
+import { syncExpenseApproval } from "../governance/gate";
 import { CONTRIBUTION_KIND_KEYS, CURRENCY_KEYS, CYCLE_KEYS, METHOD_KEYS, PAYMENT_KIND_KEYS } from "./constants";
 import { matchTransactions, type Existing, type Match, type StatementTx } from "./statement";
 
@@ -80,6 +82,9 @@ export async function saveExpense(id: string | null, formData: FormData): Promis
       .set({ expenseId })
       .where(and(eq(attachments.id, attachmentId), or(isNull(attachments.expenseId), eq(attachments.expenseId, expenseId))));
   }
+  // مصروف كبير يُسجَّل ويُرسل للشريك الآخر ليراجعه.
+  const { expenseApprovalThreshold } = await getSettings();
+  const approval = expenseId ? await syncExpenseApproval(db, { id: expenseId, amount: data.amount, description: data.description }, expenseApprovalThreshold, user.id) : null;
   await audit(actorOf(user), {
     action: id ? "update" : "create",
     entity: "expense",
@@ -88,6 +93,7 @@ export async function saveExpense(id: string | null, formData: FormData): Promis
     amount: data.amount,
   });
   refresh();
+  if (approval === "pending") return { ok: true, message: `سُجّل المصروف، وأُرسل لشريكك ليراجعه لأنه ${sar(expenseApprovalThreshold)} أو أكثر.` };
   return { ok: true };
 }
 
@@ -415,9 +421,11 @@ export async function importStatement(input: z.input<typeof importSchema>): Prom
   const incoming = fresh.filter((t) => t.direction === "in");
   const note = (raw: string) => `من كشف البنك: ${raw}`.slice(0, 1000);
   const db = await getDb();
+  const { expenseApprovalThreshold } = await getSettings();
+  let flagged = 0;
   await db.transaction(async (tx) => {
     if (out.length) {
-      await tx.insert(expenses).values(
+      const rows = await tx.insert(expenses).values(
         out.map((t) => ({
           date: t.date,
           amount: t.amount,
@@ -429,7 +437,8 @@ export async function importStatement(input: z.input<typeof importSchema>): Prom
           notes: note(t.raw),
           createdBy: user.id,
         })),
-      );
+      ).returning({ id: expenses.id, amount: expenses.amount, description: expenses.description });
+      for (const row of rows) if ((await syncExpenseApproval(tx, row, expenseApprovalThreshold, user.id)) === "pending") flagged++;
     }
     if (incoming.length) {
       await tx.insert(payments).values(
@@ -442,5 +451,8 @@ export async function importStatement(input: z.input<typeof importSchema>): Prom
   await audit(actorOf(user), { action: "create", entity: "expense", summary: `استورد ${parts} من كشف البنك`, amount: total || null });
   refresh();
   const skipped = parsed.data.length - fresh.length;
-  return { ok: true, message: `سُجّل ${parts}.${skipped ? ` وتُخطّيت ${skipped} مسجّلة مسبقاً.` : ""}` };
+  return {
+    ok: true,
+    message: `سُجّل ${parts}.${skipped ? ` وتُخطّيت ${skipped} مسجّلة مسبقاً.` : ""}${flagged ? ` ${flagged} منها فوق حد الموافقة وأُرسلت لشريكك.` : ""}`,
+  };
 }

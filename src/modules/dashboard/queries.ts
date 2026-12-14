@@ -8,6 +8,7 @@ import { getSettings, listPartners } from "../core/queries";
 import { stageMeta } from "../crm/constants";
 import { listClients } from "../crm/queries";
 import { listTickets } from "../support/queries";
+import { approvalInbox, currentPartnerLoads } from "../governance/queries";
 import {
   expensesByCategory,
   getSettlement,
@@ -40,7 +41,7 @@ export async function getDashboard() {
   const week = weekStart(today);
   const ninetyDaysAgo = addDays(today, -90);
 
-  const [settings, partners, series, categories, projects, clients, quotes, { settlement }, costs, recorded, concentration, recentExpenses, recentPayments, [weekHours], schedules, thisWeekReview, subs, support] =
+  const [settings, partners, series, categories, projects, clients, quotes, { settlement }, costs, recorded, concentration, recentExpenses, recentPayments, [weekHours], schedules, thisWeekReview, subs, support, approvals, loads] =
     await Promise.all([
       getSettings(),
       listPartners(),
@@ -60,6 +61,8 @@ export async function getDashboard() {
       getReview(week),
       subscriptionSummary(),
       listTickets(),
+      approvalInbox(),
+      currentPartnerLoads(),
     ]);
 
   const current = series[series.length - 1];
@@ -90,6 +93,7 @@ export async function getDashboard() {
   // ── التنبيهات ──
   const alerts: DashboardAlert[] = [];
   const fmt = (n: number) => Math.round(n).toLocaleString("en-US");
+  const fmt1 = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 1 });
 
   // الأقساط أولاً: المال المتأخر عند العملاء أهم ما يحتاج متابعة.
   const installmentsDue = schedules.flatMap((row) => row.schedule.items.map((item) => ({ ...item, projectId: row.projectId, projectName: row.projectName })));
@@ -167,6 +171,25 @@ export async function getDashboard() {
     }
   }
 
+  // عبء الشركاء: الاستنزاف تحذير، والسعة المتاحة معلومة تفيد المبيعات.
+  for (const l of loads.filter((x) => x.state === "over")) {
+    alerts.push({
+      level: "warning",
+      title: `${l.name}: متوسط ${fmt1(l.avg)} ساعة أسبوعياً في آخر 4 أسابيع، وطاقته المعلنة ${fmt1(l.declared)}`,
+      detail: `${l.overWeeks} من 4 أسابيع فوق الحد. وزّعوا البنود أو أجّلوا التزاماً قبل الاستنزاف، أو حدّثوا ساعاته المعلنة إن تغيّرت.`,
+      href: "/partners#load",
+    });
+  }
+  const spare = loads.filter((x) => x.state === "under");
+  if (spare.length) {
+    alerts.push({
+      level: "info",
+      title: `سعة متاحة: ${spare.map((l) => `${l.name} (${fmt1(l.avg)} من ${fmt1(l.declared)} س أسبوعياً)`).join("، ")}`,
+      detail: "وقت يمكن بيعه لمشروع جديد أو توجيهه للتسويق.",
+      href: "/partners#load",
+    });
+  }
+
   if (workload.level === "full") {
     alerts.push({
       level: "warning",
@@ -241,6 +264,8 @@ export async function getDashboard() {
     workload,
     kpis,
     alerts,
+    approvals,
+    loads,
     activity,
     mrr: subs.mrr,
     isEmpty: !projects.length && !clients.length && !recentExpenses.length && !recentPayments.length,

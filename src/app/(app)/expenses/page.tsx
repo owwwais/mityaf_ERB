@@ -12,6 +12,8 @@ import { ExpenseForm } from "@/modules/finance/components/forms";
 import { CYCLES, EXPENSE_TABS, TREASURY_LABEL } from "@/modules/finance/constants";
 import { getFormLookups } from "@/modules/finance/lookups";
 import { listExpenses, listOperatingCosts, monthTotals, recordedOperatingCostIds } from "@/modules/finance/queries";
+import { expenseApprovalStates } from "@/modules/governance/queries";
+import { APPROVAL_STATUSES, type ApprovalStatus } from "@/modules/governance/rules";
 
 export const metadata: Metadata = { title: "المصروفات" };
 
@@ -30,6 +32,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
     listOperatingCosts(),
     recordedOperatingCostIds(month),
   ]);
+  const approvalOf = await expenseApprovalStates(rows.map((e) => e.id));
 
   const cap = settings.monthlyExpenseCap;
   // السقف يخص المصروف التشغيلي العام؛ تكاليف المشاريع المباشرة يغطيها سعر المشروع.
@@ -148,6 +151,17 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
                           <Paperclip size={13} />
                         </a>
                       )}
+                      {(() => {
+                        const a = approvalOf.get(e.id);
+                        // الموافقة على المبلغ الحالي لا تحتاج شارة؛ المعلّق والمعترض عليه يحتاجان انتباهاً.
+                        if (!a || a.status === "approved") return null;
+                        const meta = APPROVAL_STATUSES[a.status as ApprovalStatus];
+                        return (
+                          <span className="ms-2 inline-block align-middle">
+                            <Badge tone={meta.tone}>{meta.label}</Badge>
+                          </span>
+                        );
+                      })()}
                       {e.vendor && <span className="block text-xs text-ink-3">{e.vendor}</span>}
                       {/* على الجوال: الأعمدة المخفية تُختصر في سطر واحد */}
                       <span className="mt-0.5 block text-xs leading-relaxed text-ink-3 md:hidden">

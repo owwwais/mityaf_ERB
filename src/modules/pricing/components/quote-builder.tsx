@@ -15,6 +15,8 @@ import { QUOTE_STATUSES, RISK_OPTIONS, URGENCY_OPTIONS, type QuoteStatus } from 
 import type { ScopeAnalysis } from "../../ai/scope";
 import { ScopeAssistant } from "./scope-assistant";
 import { SharePanel, type ShareInfo } from "./share-panel";
+import { QuoteApprovalPanel } from "../../governance/components/approval";
+import type { QuoteApprovalView } from "../../governance/queries";
 
 type ServiceOption = { id: string; name: string; kind: string; baseValue: number; typicalHours: number };
 
@@ -34,6 +36,8 @@ type Props = {
   services: ServiceOption[];
   share?: ShareInfo;
   aiEnabled?: boolean;
+  /** حالة موافقة الشريك للعرض المحفوظ. null = لا يحتاج موافقة. */
+  approval?: QuoteApprovalView | null;
 };
 
 // ───────────────────────── حقول صغيرة ─────────────────────────
@@ -207,7 +211,7 @@ function PriceLadder({ result, minMarginPct, onPick }: { result: QuoteResult; mi
 
 // ───────────────────────── الحاسبة ─────────────────────────
 
-export function QuoteBuilder({ quoteId, number, status = "draft", projectId, initial, model, rules, workload, partners, clients, services, share, aiEnabled = false }: Props) {
+export function QuoteBuilder({ quoteId, number, status = "draft", projectId, initial, model, rules, workload, partners, clients, services, share, aiEnabled = false, approval = null }: Props) {
   const ask = useConfirm();
   const router = useRouter();
   const [draft, setDraft] = useState<QuoteDraft>(initial);
@@ -222,6 +226,8 @@ export function QuoteBuilder({ quoteId, number, status = "draft", projectId, ini
   const clientLines = useMemo(() => clientBreakdown(inputs, result, productTitle), [inputs, result, productTitle]);
   const dirty = JSON.stringify(draft) !== saved;
   const locked = status === "accepted";
+  // الإرسال والمشاركة والقبول تنتظر موافقة الشريك إن احتاجها العرض بسعره المحفوظ.
+  const held = !!approval && approval.state !== "approved";
   const monthly = inputs.billing === "monthly";
   const per = monthly ? " / شهر" : "";
 
@@ -284,7 +290,7 @@ export function QuoteBuilder({ quoteId, number, status = "draft", projectId, ini
       if (after && id) await after(id);
       else if (!quoteId && id) router.replace(`/pricing/${id}`);
       else {
-        setMessage({ ok: true, text: "حُفظ العرض." });
+        setMessage({ ok: true, text: res.message ?? "حُفظ العرض." });
         router.refresh();
       }
     });
@@ -697,9 +703,19 @@ export function QuoteBuilder({ quoteId, number, status = "draft", projectId, ini
 
         {quoteId && (
           <div className="card space-y-2 p-4">
+            {approval && !locked && !dirty && (
+              <div className="mb-2 border-b border-line pb-3">
+                <QuoteApprovalPanel quoteId={quoteId} view={approval} />
+              </div>
+            )}
             {share && (status !== "accepted" || share.acceptedByName) && (
               <div className="mb-2 border-b border-line pb-3">
-                <SharePanel quoteId={quoteId} share={share} clientName={clients.find((c) => c.value === draft.clientId)?.label ?? null} disabled={dirty} />
+                <SharePanel
+                  quoteId={quoteId}
+                  share={share}
+                  clientName={clients.find((c) => c.value === draft.clientId)?.label ?? null}
+                  disabled={dirty || (held && !share.url)}
+                />
               </div>
             )}
             <Link href={`/quote/${quoteId}`} target="_blank" className={cx("btn btn-secondary w-full", dirty && "pointer-events-none opacity-50")}>
@@ -708,11 +724,11 @@ export function QuoteBuilder({ quoteId, number, status = "draft", projectId, ini
             {!locked && (
               <>
                 {status === "draft" && (
-                  <button type="button" className="btn btn-secondary w-full" disabled={pending || dirty} onClick={() => changeStatus("sent")}>
+                  <button type="button" className="btn btn-secondary w-full" disabled={pending || dirty || held} onClick={() => changeStatus("sent")}>
                     <Send size={15} className="-scale-x-100" /> تعليم كمُرسل للعميل
                   </button>
                 )}
-                <button type="button" className="btn btn-primary w-full" disabled={pending || dirty} onClick={accept}>
+                <button type="button" className="btn btn-primary w-full" disabled={pending || dirty || held} onClick={accept}>
                   <Check size={16} /> قبِل العميل: حوّله إلى مشروع
                 </button>
                 <div className="flex gap-2">

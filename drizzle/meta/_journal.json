@@ -71,6 +71,13 @@
       "when": 1797281048045,
       "tag": "0009_crm_support",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797282416768,
+      "tag": "0010_governance",
+      "breakpoints": true
     }
   ]
 }

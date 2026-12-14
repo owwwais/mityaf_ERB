@@ -2,10 +2,10 @@
 
 import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
-import { eq, like } from "drizzle-orm";
+import { and, eq, like, ne } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, type DB, type Tx } from "@/db";
-import { clients, quotes, services } from "@/db/schema";
+import { approvals, clients, quotes, services } from "@/db/schema";
 import { requireUser } from "@/lib/auth";
 import { todayISO } from "@/lib/format";
 import { fail, invalid, type ActionResult } from "@/lib/validation";
@@ -15,8 +15,17 @@ import { convertQuoteToProject } from "./convert";
 import { computeQuote } from "./engine";
 import { getPricingContext } from "./queries";
 import { actorOf, audit } from "../core/audit";
+import { quoteGate } from "../governance/gate";
+import { gateMessage, gatePasses, quoteFingerprint } from "../governance/rules";
 
 const refresh = () => revalidatePath("/", "layout");
+
+/** رسالة المنع إن كان العرض يحتاج موافقة الشريك ولم ينلها بسعره الحالي، وإلا null. */
+async function approvalBlock(db: DB, quote: { id: string; price: number; marginPct: number }): Promise<string | null> {
+  const { rules, workload } = await getPricingContext();
+  const gate = await quoteGate(db, quote, { minMarginPct: rules.minMarginPct, workloadLevel: workload.level });
+  return gatePasses(gate.state) ? null : gateMessage(gate.state, gate.reasons);
+}
 
 const id = z.uuid().nullable();
 const amount = z.number().min(0).max(100_000_000);
@@ -103,14 +112,32 @@ export async function saveQuote(quoteId: string | null, payload: QuotePayload): 
 
   const db = await getDb();
   let savedId = quoteId;
+  let message: string | undefined;
   if (quoteId) {
-    const [existing] = await db.select({ status: quotes.status }).from(quotes).where(eq(quotes.id, quoteId)).limit(1);
+    const [existing] = await db
+      .select({ status: quotes.status, price: quotes.price, marginPct: quotes.marginPct, shareToken: quotes.shareToken })
+      .from(quotes)
+      .where(eq(quotes.id, quoteId))
+      .limit(1);
     if (!existing) return fail("العرض غير موجود.");
     if (existing.status === "accepted") return fail("العرض مقبول ومُحوَّل إلى مشروع؛ أنشئ عرضاً جديداً للتعديل.");
-    await db
-      .update(quotes)
-      .set({ ...values, updatedAt: new Date() })
-      .where(eq(quotes.id, quoteId));
+    const fingerprint = quoteFingerprint({ price: values.price, marginPct: values.marginPct });
+    const priceChanged = fingerprint !== quoteFingerprint(existing);
+    // سعر جديد يحتاج موافقة على العرض المُشارَك: يتوقف الرابط حتى لا يقبل العميل سعراً لم يوافق عليه الشريك.
+    const holdLink = priceChanged && !!existing.shareToken && (await approvalBlock(db, { id: quoteId, price: values.price, marginPct: values.marginPct })) !== null;
+    await db.transaction(async (tx) => {
+      await tx
+        .update(quotes)
+        .set({ ...values, ...(holdLink ? { shareToken: null } : {}), updatedAt: new Date() })
+        .where(eq(quotes.id, quoteId));
+      // طلب معلّق على سعر قديم لم يعد له معنى.
+      if (priceChanged) {
+        await tx
+          .delete(approvals)
+          .where(and(eq(approvals.kind, "quote"), eq(approvals.entityId, quoteId), eq(approvals.status, "pending"), ne(approvals.fingerprint, fingerprint)));
+      }
+    });
+    if (holdLink) message = "حُفظ العرض، وأُوقف رابط العميل لأن السعر الجديد يحتاج موافقة شريكك. أنشئ رابطاً جديداً بعد الموافقة.";
   } else {
     savedId = await db.transaction(async (tx) => {
       const number = await nextQuoteNumber(tx);
@@ -123,7 +150,7 @@ export async function saveQuote(quoteId: string | null, payload: QuotePayload): 
   }
   await audit(actorOf(user), { action: quoteId ? "update" : "create", entity: "quote", entityId: savedId, summary: `${quoteId ? "عدّل" : "أنشأ"} عرض السعر «${data.title}» بهامش ${Math.round(result.marginPct)}٪`, amount: result.finalPrice });
   refresh();
-  return { ok: true, id: savedId ?? undefined };
+  return { ok: true, id: savedId ?? undefined, message };
 }
 
 const QUOTE_STATUS_LABEL = { draft: "مسودة", sent: "مُرسل", rejected: "مرفوض" } as const;
@@ -134,6 +161,10 @@ export async function setQuoteStatus(quoteId: string, status: "draft" | "sent" |
   const [quote] = await db.select().from(quotes).where(eq(quotes.id, quoteId)).limit(1);
   if (!quote) return fail("العرض غير موجود.");
   if (quote.status === "accepted") return fail("العرض مقبول ومُحوَّل إلى مشروع.");
+  if (status === "sent") {
+    const blocked = await approvalBlock(db, quote);
+    if (blocked) return fail(blocked);
+  }
   await db.transaction(async (tx) => {
     await tx
       .update(quotes)
@@ -158,6 +189,10 @@ export async function acceptQuote(quoteId: string): Promise<ActionResult> {
   const db = await getDb();
   const [quote] = await db.select().from(quotes).where(eq(quotes.id, quoteId)).limit(1);
   if (!quote) return fail("العرض غير موجود.");
+  if (quote.status !== "accepted") {
+    const blocked = await approvalBlock(db, quote);
+    if (blocked) return fail(blocked);
+  }
   const projectId = await convertQuoteToProject(db, quote);
   if (quote.status !== "accepted") {
     await audit(actorOf(user), { action: "status", entity: "quote", entityId: quoteId, summary: `سجّل قبول العرض ${quote.number} وحوّله إلى مشروع`, amount: quote.price });
@@ -176,6 +211,8 @@ export async function createShareLink(quoteId: string): Promise<ActionResult> {
   if (!quote) return fail("العرض غير موجود.");
   if (quote.status === "rejected") return fail("العرض مرفوض؛ أعده إلى مسودة أولاً.");
   if (!quote.shareToken) {
+    const blocked = await approvalBlock(db, quote);
+    if (blocked) return fail(blocked);
     await db
       .update(quotes)
       .set({
@@ -206,6 +243,7 @@ export async function deleteQuote(quoteId: string): Promise<ActionResult> {
   const user = await requireUser();
   const db = await getDb();
   const [row] = await db.delete(quotes).where(eq(quotes.id, quoteId)).returning({ number: quotes.number, title: quotes.title, price: quotes.price });
+  if (row) await db.delete(approvals).where(and(eq(approvals.kind, "quote"), eq(approvals.entityId, quoteId)));
   if (row) await audit(actorOf(user), { action: "delete", entity: "quote", entityId: quoteId, summary: `حذف العرض ${row.number} «${row.title}»`, amount: row.price });
   refresh();
   return { ok: true };

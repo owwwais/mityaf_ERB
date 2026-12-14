@@ -10,6 +10,7 @@ import { monthTotals } from "@/modules/finance/queries";
 import { saveReview, togglePriority } from "@/modules/meetings/actions";
 import { getReview, listReviews, weekMetrics } from "@/modules/meetings/queries";
 import { scheduleOverview } from "@/modules/projects/queries";
+import { approvalInbox, currentPartnerLoads } from "@/modules/governance/queries";
 
 export const metadata: Metadata = { title: "الاجتماع الأسبوعي" };
 
@@ -45,7 +46,7 @@ export default async function MeetingsPage({ searchParams }: { searchParams: Pro
   const prevWeek = addDays(week, -7);
   const isCurrent = week === current;
 
-  const [settings, partners, metrics, previous, review, previousReview, history, schedules, month] = await Promise.all([
+  const [settings, partners, metrics, previous, review, previousReview, history, schedules, month, approvals, loads] = await Promise.all([
     getSettings(),
     listPartners(),
     weekMetrics(week),
@@ -55,7 +56,15 @@ export default async function MeetingsPage({ searchParams }: { searchParams: Pro
     listReviews(),
     scheduleOverview(),
     monthTotals(week.slice(0, 7)),
+    approvalInbox(),
+    currentPartnerLoads(),
   ]);
+  // بنود للنقاش: اعتراضات الشهر، وطلبات معلّقة، وشريك فوق طاقته.
+  const discuss = [
+    ...approvals.recent.filter((a) => a.status === "rejected").map((a) => ({ key: a.id, href: a.href, text: `اعتراض على ${a.summary}${a.decisionNote ? `: ${a.decisionNote}` : ""}` })),
+    ...[...approvals.forMe, ...approvals.mine].map((a) => ({ key: a.id, href: a.href, text: `بانتظار الموافقة: ${a.summary}` })),
+    ...loads.filter((l) => l.state === "over").map((l) => ({ key: l.partnerId, href: "/partners#load", text: `${l.name} فوق طاقته: ${num(l.avg)} س أسبوعياً من ${num(l.declared)} معلنة` })),
+  ];
 
   const owners = partnerOptions(partners);
   const overdue = schedules.reduce((s, r) => s + r.schedule.overdue, 0);
@@ -130,6 +139,21 @@ export default async function MeetingsPage({ searchParams }: { searchParams: Pro
         {settings.monthlyExpenseCap > 0 && month.overhead > settings.monthlyExpenseCap && (
           <div className="mt-4">
             <Alert level="warning">المصروف التشغيلي هذا الشهر تجاوز السقف المتفق عليه ({fmtMoney(settings.monthlyExpenseCap)}).</Alert>
+          </div>
+        )}
+        {discuss.length > 0 && (
+          <div className="mt-4">
+            <Alert level="info" title="للنقاش">
+              <ul className="mt-1 list-disc space-y-1 ps-5">
+                {discuss.map((d) => (
+                  <li key={d.key}>
+                    <Link href={d.href} className="underline-offset-2 hover:underline">
+                      {d.text}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </Alert>
           </div>
         )}
       </Card>

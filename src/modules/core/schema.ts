@@ -61,6 +61,8 @@ export const settings = pgTable("settings", {
   // حدود التنبيه
   hoursOverrunAlertPct: pct().notNull().default(20),
   clientConcentrationAlertPct: pct().notNull().default(50),
+  /** مصروف بهذا المبلغ أو أكثر يحتاج موافقة الشريك الآخر. صفر = بلا موافقات. */
+  expenseApprovalThreshold: money().notNull().default(500),
 
   /** أسعار الصرف الافتراضية لتسجيل المصروفات بعملات أخرى (ريالات لكل وحدة). */
   fxRates: jsonb().$type<Record<string, number>>().notNull().default({ USD: 3.75, EUR: 4.05, GBP: 4.75, AED: 1.02 }),

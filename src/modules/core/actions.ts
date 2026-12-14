@@ -22,6 +22,7 @@ import {
   settings,
   subscriptions,
   tickets,
+  approvals,
   timeLogs,
   transfers,
   users,
@@ -161,6 +162,9 @@ const settingsSchemas = {
     slaNormal: zNumber("مهلة العادي", { positive: true, max: 2000 }),
     slaLow: zNumber("مهلة المنخفض", { positive: true, max: 2000 }),
   }),
+  governance: z.object({
+    expenseApprovalThreshold: zNumber("حد موافقة المصروف"),
+  }),
   distribution: z
     .object({
       treasuryPct: zPct("نسبة الخزينة"),
@@ -170,7 +174,7 @@ const settingsSchemas = {
     .refine((v) => v.finderPct + v.executorPct <= 100, { message: "مجموع نسبتي الجالب والمنفّذ يتجاوز 100٪", path: ["executorPct"] }),
 };
 
-const SETTINGS_SECTION_LABEL: Record<string, string> = { company: "الشركة", pricing: "التسعير", distribution: "توزيع الأرباح", currency: "أسعار الصرف", support: "مهل الدعم" };
+const SETTINGS_SECTION_LABEL: Record<string, string> = { company: "الشركة", pricing: "التسعير", distribution: "توزيع الأرباح", currency: "أسعار الصرف", support: "مهل الدعم", governance: "موافقة الطرفين" };
 
 export async function saveSettings(section: keyof typeof settingsSchemas, formData: FormData): Promise<ActionResult> {
   const admin = await requireAdmin();
@@ -373,6 +377,7 @@ export async function resetOperationalData(formData: FormData): Promise<ActionRe
   }
   const db = await getDb();
   await db.transaction(async (tx) => {
+    await tx.delete(approvals);
     await tx.delete(tickets);
     await tx.delete(clientActivities);
     await tx.delete(timeLogs);
