@@ -1,6 +1,9 @@
+import { CurrencyAmount } from "./currency-amount";
+import { QuickEntry } from "./quick-entry";
+import { ReceiptScanner } from "./receipt-scanner";
 import { ActionForm, CheckboxField, DateField, NumberField, SelectField, TextAreaField, TextField, type Option } from "@/components/form";
-import { saveExpense, saveOperatingCost, savePayment, saveTransfer } from "../actions";
-import { CYCLES, METHODS, PAYMENT_KINDS, TREASURY_LABEL, toOptions } from "../constants";
+import { saveContribution, saveExpense, saveOperatingCost, savePayment, saveTransfer } from "../actions";
+import { CONTRIBUTION_KINDS, CYCLES, METHODS, PAYMENT_KINDS, TREASURY_LABEL, toOptions } from "../constants";
 
 const cycleOptions = Object.entries(CYCLES).map(([value, c]) => ({ value, label: c.label }));
 
@@ -12,12 +15,19 @@ export type FormLookups = {
   /** شريك المستخدم الحالي: الافتراضي لمن دفع أو استلم. */
   myPartnerId: string | null;
   today: string;
+  /** قراءة الإيصالات بالذكاء الاصطناعي مفعّلة على الخادم. */
+  aiEnabled: boolean;
+  /** أسعار الصرف الافتراضية من الإعدادات. */
+  fxRates: Record<string, number>;
 };
 
 type ExpenseValues = {
   id: string;
   date: string;
   amount: number;
+  currency?: string;
+  originalAmount?: number | null;
+  fxRate?: number | null;
   description: string;
   categoryId: string | null;
   vendor: string;
@@ -25,12 +35,23 @@ type ExpenseValues = {
   paidBy: string | null;
   method: string;
   notes: string;
+  attachmentId?: string | null;
 };
 
 export function ExpenseForm({ expense, lookups, projectId }: { expense?: ExpenseValues; lookups: FormLookups; projectId?: string }) {
   return (
     <ActionForm action={saveExpense.bind(null, expense?.id ?? null)} submitLabel={expense ? "حفظ التعديل" : "تسجيل المصروف"} className="grid gap-4 sm:grid-cols-2">
-      <NumberField label="المبلغ" name="amount" suffix="ر.س" defaultValue={expense?.amount} autoFocus={!expense} required />
+      {!expense && (
+        <div className="sm:col-span-2">
+          <QuickEntry
+            context={{ today: lookups.today, categories: lookups.categories, partners: lookups.partners, projects: lookups.projects, myPartnerId: lookups.myPartnerId }}
+          />
+        </div>
+      )}
+      <div className="sm:col-span-2">
+        <ReceiptScanner aiEnabled={lookups.aiEnabled} editing={!!expense} existingId={expense?.attachmentId} />
+      </div>
+      <CurrencyAmount rates={lookups.fxRates} defaults={expense} />
       <DateField label="التاريخ" name="date" defaultValue={expense?.date ?? lookups.today} max={lookups.today} required />
       <TextField label="الوصف" name="description" defaultValue={expense?.description} placeholder="مثال: تجديد الاستضافة" className="sm:col-span-2" required />
       <SelectField label="الفئة" name="categoryId" options={lookups.categories} placeholder="بلا فئة" defaultValue={expense?.categoryId ?? ""} />
@@ -81,16 +102,30 @@ type PaymentValues = {
   projectId: string | null;
   clientId: string | null;
   kind: string;
+  installmentId?: string | null;
   receivedBy: string | null;
   method: string;
   notes: string;
 };
 
-export function PaymentForm({ payment, lookups, projectId }: { payment?: PaymentValues; lookups: FormLookups; projectId?: string }) {
+export function PaymentForm({
+  payment,
+  lookups,
+  projectId,
+  installment,
+}: {
+  payment?: PaymentValues;
+  lookups: FormLookups;
+  projectId?: string;
+  /** تسجيل استلام قسط بعينه: يُربط به ويُقترح المتبقي منه. */
+  installment?: { id: string; remaining: number; kind: string };
+}) {
   const fixedProject = projectId ?? null;
+  const installmentId = installment?.id ?? payment?.installmentId ?? "";
   return (
     <ActionForm action={savePayment.bind(null, payment?.id ?? null)} submitLabel={payment ? "حفظ التعديل" : "تسجيل الدفعة"} className="grid gap-4 sm:grid-cols-2">
-      <NumberField label="المبلغ المستلم" name="amount" suffix="ر.س" defaultValue={payment?.amount} autoFocus={!payment} required />
+      <input type="hidden" name="installmentId" value={installmentId} />
+      <NumberField label="المبلغ المستلم" name="amount" suffix="ر.س" defaultValue={payment?.amount ?? installment?.remaining} autoFocus={!payment} required />
       <DateField label="تاريخ الاستلام" name="date" defaultValue={payment?.date ?? lookups.today} max={lookups.today} required />
       <SelectField
         label="المشروع"
@@ -100,7 +135,7 @@ export function PaymentForm({ payment, lookups, projectId }: { payment?: Payment
         defaultValue={payment?.projectId ?? fixedProject ?? ""}
         hint="الإيراد العام يذهب كاملاً لخزينة الشركة."
       />
-      <SelectField label="نوع الدفعة" name="kind" options={toOptions(PAYMENT_KINDS)} defaultValue={payment?.kind ?? "down_payment"} />
+      <SelectField label="نوع الدفعة" name="kind" options={toOptions(PAYMENT_KINDS)} defaultValue={payment?.kind ?? installment?.kind ?? "down_payment"} />
       <SelectField
         label="استلمها"
         name="receivedBy"
@@ -142,6 +177,35 @@ export function TransferForm({
       <NumberField label="المبلغ" name="amount" suffix="ر.س" defaultValue={preset?.amount} required />
       <DateField label="التاريخ" name="date" defaultValue={today} max={today} required />
       <TextField label="ملاحظات" name="notes" className="sm:col-span-2" />
+    </ActionForm>
+  );
+}
+
+type ContributionValues = { id: string; partnerId: string; kind: string; title: string; value: number; date: string; notes: string };
+
+export function ContributionForm({ contribution, partners, today }: { contribution?: ContributionValues; partners: Option[]; today: string }) {
+  return (
+    <ActionForm action={saveContribution.bind(null, contribution?.id ?? null)} className="grid gap-4 sm:grid-cols-2">
+      <SelectField label="الشريك" name="partnerId" options={partners} defaultValue={contribution?.partnerId ?? partners[0]?.value} />
+      <SelectField
+        label="النوع"
+        name="kind"
+        options={toOptions(CONTRIBUTION_KINDS)}
+        defaultValue={contribution?.kind ?? "cash"}
+        hint="الوقت لا يُسجَّل هنا: يُحسب من سجل الساعات."
+      />
+      <TextField
+        label="الوصف"
+        name="title"
+        defaultValue={contribution?.title}
+        placeholder="مثال: منصة إدارة الوحدات كما بُنيت قبل الشركة"
+        className="sm:col-span-2"
+        autoFocus={!contribution}
+        required
+      />
+      <NumberField label="القيمة المتفق عليها" name="value" suffix="ر.س" defaultValue={contribution?.value} hint="للأصل: القيمة التي اتفقتما عليها، لا تكلفته عليه." required />
+      <DateField label="التاريخ" name="date" defaultValue={contribution?.date ?? today} max={today} required />
+      <TextAreaField label="ملاحظات" name="notes" defaultValue={contribution?.notes} rows={2} className="sm:col-span-2" />
     </ActionForm>
   );
 }

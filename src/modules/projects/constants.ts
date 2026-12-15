@@ -13,3 +13,12 @@ export const projectStatusMeta = (status: string) => PROJECT_STATUSES[status as 
 
 export const PROJECT_TYPES = { joint: "مشترك", individual: "فردي" } as const;
 export const BILLING = { one_time: "مقطوع", monthly: "باقة شهرية" } as const;
+
+export const INSTALLMENT_STATUSES = {
+  paid: { label: "مدفوع", tone: "success" as Tone },
+  partial: { label: "مدفوع جزئياً", tone: "warning" as Tone },
+  overdue: { label: "متأخر", tone: "danger" as Tone },
+  due_soon: { label: "يستحق قريباً", tone: "info" as Tone },
+  upcoming: { label: "قادم", tone: "neutral" as Tone },
+  undated: { label: "قادم", tone: "neutral" as Tone },
+} as const;

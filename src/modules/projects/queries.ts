@@ -1,9 +1,11 @@
-import { desc, eq, inArray } from "drizzle-orm";
+import { asc, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { getDb } from "@/db";
 import { sumOf } from "@/db/helpers";
-import { clients, expenses, partners, payments, projects, timeLogs } from "@/db/schema";
+import { clients, expenses, installments, partners, payments, projects, timeLogs, type Installment } from "@/db/schema";
 import { requireUser } from "@/lib/auth";
+import { todayISO } from "@/lib/format";
 import { PROJECT_STATUSES, type ProjectStatus } from "./constants";
+import { scheduleStatus, type ScheduleStatus } from "./installments";
 
 export type ProjectSummary = Awaited<ReturnType<typeof listProjects>>[number];
 
@@ -28,6 +30,8 @@ export async function listProjects() {
         estimatedHours: projects.estimatedHours,
         startDate: projects.startDate,
         dueDate: projects.dueDate,
+        deliveredAt: projects.deliveredAt,
+        basedOnProduct: projects.basedOnProduct,
         notes: projects.notes,
         createdAt: projects.createdAt,
       })
@@ -96,4 +100,47 @@ export async function hoursByPartner(projectIds: string[]) {
     .from(timeLogs)
     .where(inArray(timeLogs.projectId, projectIds))
     .groupBy(timeLogs.projectId, timeLogs.partnerId);
+}
+
+// ───────────────────────── جدول الدفعات ─────────────────────────
+
+export async function getSchedule(project: { id: string; dueDate: string | null; price: number }): Promise<ScheduleStatus<Installment>> {
+  await requireUser();
+  const db = await getDb();
+  const [rows, paid] = await Promise.all([
+    db.select().from(installments).where(eq(installments.projectId, project.id)).orderBy(asc(installments.sort), asc(installments.createdAt)),
+    db.select({ amount: payments.amount, installmentId: payments.installmentId }).from(payments).where(eq(payments.projectId, project.id)),
+  ]);
+  return scheduleStatus(rows, paid, { today: todayISO(), projectDueDate: project.dueDate, price: project.price });
+}
+
+export type ScheduleOverviewRow = { projectId: string; projectName: string; clientName: string | null; schedule: ScheduleStatus<Installment> };
+
+/** جداول دفعات كل المشاريع غير الملغاة التي لها أقساط: للوحة القيادة والإيرادات. */
+export async function scheduleOverview(): Promise<ScheduleOverviewRow[]> {
+  await requireUser();
+  const db = await getDb();
+  const [rows, paid, projectRows] = await Promise.all([
+    db.select().from(installments).orderBy(asc(installments.sort), asc(installments.createdAt)),
+    db.select({ amount: payments.amount, installmentId: payments.installmentId, projectId: payments.projectId }).from(payments).where(isNotNull(payments.projectId)),
+    db
+      .select({ id: projects.id, name: projects.name, status: projects.status, dueDate: projects.dueDate, price: projects.price, clientName: clients.name })
+      .from(projects)
+      .leftJoin(clients, eq(projects.clientId, clients.id)),
+  ]);
+  const today = todayISO();
+  const byProject = new Map<string, typeof rows>();
+  for (const r of rows) byProject.set(r.projectId, [...(byProject.get(r.projectId) ?? []), r]);
+  return projectRows
+    .filter((p) => p.status !== "cancelled" && byProject.has(p.id))
+    .map((p) => ({
+      projectId: p.id,
+      projectName: p.name,
+      clientName: p.clientName,
+      schedule: scheduleStatus(
+        byProject.get(p.id)!,
+        paid.filter((x) => x.projectId === p.id),
+        { today, projectDueDate: p.dueDate, price: p.price },
+      ),
+    }));
 }

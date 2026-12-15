@@ -1,9 +1,12 @@
 import { asc, eq } from "drizzle-orm";
 import type { DB } from "@/db";
 import {
+  clientActivities,
   clients,
+  contributions,
   expenseCategories,
   expenses,
+  installments,
   operatingCosts,
   partners,
   payments,
@@ -11,9 +14,12 @@ import {
   quotes,
   services,
   settings,
+  subscriptions,
+  tickets,
   timeLogs,
+  weeklyReviews,
 } from "@/db/schema";
-import { addDays, currentMonth, shiftMonth, todayISO } from "@/lib/format";
+import { addDays, currentMonth, shiftMonth, todayISO, weekStart } from "@/lib/format";
 import { annualize } from "../finance/constants";
 import { computeQuote, type QuoteInput } from "../pricing/engine";
 import { costModelFrom, rulesFrom } from "../pricing/model";
@@ -73,6 +79,7 @@ export async function seedDemo(db: DB): Promise<void> {
         sector: "تجزئة",
         source: "content",
         stage: "proposal",
+        ownerId: biz.id,
         expectedValue: 8000,
         interest: "نظام ولاء ونقاط بيع",
         need: "برنامج ولاء بسيط لثلاثة فروع بلا تكلفة الأنظمة الكبيرة.",
@@ -85,12 +92,13 @@ export async function seedDemo(db: DB): Promise<void> {
         sector: "مطاعم ومقاهٍ",
         source: "event",
         stage: "meeting",
+        ownerId: biz.id,
         expectedValue: 2500,
         interest: "تطبيق طلبات",
         nextStep: "تحديد موعد عرض تجريبي",
         followUpDate: addDays(today, -2),
       },
-      { name: "شركة مسار اللوجستية", sector: "نقل", source: "other", stage: "new", interest: "لوحة معلومات تشغيلية" },
+      { name: "شركة مسار اللوجستية", sector: "نقل", source: "website", stage: "new", ownerId: tech.id, interest: "لوحة معلومات تشغيلية" },
     ])
     .returning();
   const client = (name: string) => clientRows.find((c) => c.name === name)!.id;
@@ -135,9 +143,9 @@ export async function seedDemo(db: DB): Promise<void> {
         ...base,
         productValue: 1500,
         items: [
-          { title: "تحليل المتطلبات وطريقة العمل الحالية", hours: 4, partnerId: biz.id },
-          { title: "تخصيص الواجهة والهوية", hours: 8, partnerId: tech.id },
-          { title: "ترحيل بيانات الوحدات والعقود", hours: 6, partnerId: tech.id },
+          { title: "تحليل المتطلبات وطريقة العمل الحالية", hours: 4, partnerId: biz.id, acceptance: "وثيقة طريقة العمل يعتمدها مدير الأملاك" },
+          { title: "تخصيص الواجهة والهوية", hours: 8, partnerId: tech.id, acceptance: "الواجهة بشعار المؤسسة وألوانها على الجوال والحاسب" },
+          { title: "ترحيل بيانات الوحدات والعقود", hours: 6, partnerId: tech.id, acceptance: "الوحدات الـ120 وعقودها ظاهرة ومطابقة لملف الإكسل" },
           { title: "اختبار وضبط الصلاحيات", hours: 4, partnerId: tech.id },
           { title: "تدريب وتسليم", hours: 4, partnerId: biz.id },
         ],
@@ -200,8 +208,8 @@ export async function seedDemo(db: DB): Promise<void> {
         ...base,
         riskPct: 20,
         items: [
-          { title: "تحليل ونطاق", hours: 5, partnerId: biz.id },
-          { title: "بناء نظام النقاط والبطاقات", hours: 16, partnerId: tech.id },
+          { title: "تحليل ونطاق", hours: 5, partnerId: biz.id, acceptance: "نطاق مكتوب يوقّعه المالك" },
+          { title: "بناء نظام النقاط والبطاقات", hours: 16, partnerId: tech.id, acceptance: "العميل يضيف البطاقة لمحفظة جواله ويجمع النقاط من أي فرع" },
           { title: "لوحة الفروع والتقارير", hours: 8, partnerId: tech.id },
           { title: "تجربة مغلقة وتدريب", hours: 4, partnerId: biz.id },
         ],
@@ -311,14 +319,41 @@ export async function seedDemo(db: DB): Promise<void> {
     { projectId: pCare.id, partnerId: tech.id, date: on(0, 8), hours: 3, note: "صيانة ودعم" },
   ]);
 
-  // ── المقبوضات ──
+  // ── جداول الدفعات ──
   const half = (n: number) => Math.round(n / 2);
+  const quarter = Math.round(pUnits.price / 4);
+  const [siteDown, siteFinal, unitsDown] = await db
+    .insert(installments)
+    .values([
+      { projectId: pSite.id, title: "دفعة مقدمة عند التعاقد", amount: half(pSite.price), dueDate: on(-3, 9), sort: 0 },
+      { projectId: pSite.id, title: "الدفعة النهائية عند التسليم", amount: pSite.price - half(pSite.price), dueDate: null, sort: 1 },
+      { projectId: pUnits.id, title: "دفعة مقدمة عند التعاقد", amount: half(pUnits.price), dueDate: on(-2, 8), sort: 0 },
+      // مثال لقسط متأخر: كان مستحقاً بعد ترحيل البيانات قبل خمسة أيام.
+      { projectId: pUnits.id, title: "دفعة بعد ترحيل البيانات", amount: quarter, dueDate: addDays(today, -5), sort: 1 },
+      { projectId: pUnits.id, title: "الدفعة النهائية عند التسليم", amount: pUnits.price - half(pUnits.price) - quarter, dueDate: null, sort: 2 },
+    ])
+    .returning({ id: installments.id });
+
+  // ── الاشتراكات ──
+  const [subCare, subMiad, subUnits] = await db
+    .insert(subscriptions)
+    .values([
+      { clientId: pCare.clientId, serviceId: svc("الشريك التقني (باقة شهرية)"), projectId: pCare.id, plan: "متابعة وتشغيل", amount: pCare.price, cycle: "monthly", startDate: on(-1, 3) },
+      { clientId: client("مكتب أفق للاستشارات"), serviceId: svc("منصة ميعاد"), plan: "الأساسية", amount: 149, cycle: "monthly", startDate: on(-2, 10) },
+      { clientId: client("مؤسسة الواحة العقارية"), serviceId: svc("منصة إدارة الوحدات والعقارات"), plan: "سنوي", amount: 1200, cycle: "yearly", startDate: on(-2, 8) },
+      { clientId: client("شركة مسار اللوجستية"), serviceId: svc("منصة حكيم"), plan: "تجربة مجانية", amount: 299, cycle: "monthly", status: "trial", startDate: addDays(today, 20) },
+    ])
+    .returning({ id: subscriptions.id });
+
+  // ── المقبوضات ──
   await db.insert(payments).values([
-    { date: on(-3, 9), amount: half(pSite.price), projectId: pSite.id, clientId: pSite.clientId, kind: "down_payment", receivedBy: biz.id },
-    { date: on(-2, 7), amount: pSite.price - half(pSite.price), projectId: pSite.id, clientId: pSite.clientId, kind: "final", receivedBy: tech.id },
-    { date: on(-2, 8), amount: half(pUnits.price), projectId: pUnits.id, clientId: pUnits.clientId, kind: "down_payment", receivedBy: biz.id },
-    { date: on(-1, 3), amount: pCare.price, projectId: pCare.id, clientId: pCare.clientId, kind: "subscription", receivedBy: biz.id },
-    { date: on(0, 3), amount: pCare.price, projectId: pCare.id, clientId: pCare.clientId, kind: "subscription", receivedBy: biz.id },
+    { date: on(-2, 10), amount: 149, clientId: client("مكتب أفق للاستشارات"), kind: "subscription", subscriptionId: subMiad.id, receivedBy: tech.id },
+    { date: on(-2, 8), amount: 1200, clientId: client("مؤسسة الواحة العقارية"), kind: "subscription", subscriptionId: subUnits.id, receivedBy: biz.id },
+    { date: on(-3, 9), amount: half(pSite.price), projectId: pSite.id, clientId: pSite.clientId, kind: "down_payment", installmentId: siteDown.id, receivedBy: biz.id },
+    { date: on(-2, 7), amount: pSite.price - half(pSite.price), projectId: pSite.id, clientId: pSite.clientId, kind: "final", installmentId: siteFinal.id, receivedBy: tech.id },
+    { date: on(-2, 8), amount: half(pUnits.price), projectId: pUnits.id, clientId: pUnits.clientId, kind: "down_payment", installmentId: unitsDown.id, receivedBy: biz.id },
+    { date: on(-1, 3), amount: pCare.price, projectId: pCare.id, clientId: pCare.clientId, kind: "subscription", subscriptionId: subCare.id, receivedBy: biz.id },
+    { date: on(0, 3), amount: pCare.price, projectId: pCare.id, clientId: pCare.clientId, kind: "subscription", subscriptionId: subCare.id, receivedBy: biz.id },
   ]);
 
   // ── المصروفات ──
@@ -351,4 +386,73 @@ export async function seedDemo(db: DB): Promise<void> {
     { date: on(0, 9), amount: 60, description: "استضافة ورسائل تذكير", categoryId: cat("استضافة وخوادم"), projectId: pCare.id, paidBy: tech.id, method: "card" },
   );
   await db.insert(expenses).values(expenseValues);
+
+  // ── محضر الأسبوع الماضي ──
+  await db.insert(weeklyReviews).values({
+    weekStart: addDays(weekStart(today), -7),
+    done: "تسليم الموقع التعريفي لمكتب أفق\nترحيل بيانات الوحدات للواحة العقارية",
+    blockers: "تجاوزنا ساعات الموقع التعريفي بسبب تعديلات لم تكن في النطاق",
+    decisions: "أي تعديل خارج النطاق المكتوب يُسعَّر بعرض مستقل قبل البدء\nرفع هامش المخاطرة للمواقع التعريفية إلى 20٪",
+    priorities: [
+      { text: "إرسال عرض نظام الولاء لمتجر زاد", ownerId: biz.id, done: true },
+      { text: "إنهاء اختبار صلاحيات منصة الوحدات", ownerId: tech.id, done: false },
+      { text: "عرض تجريبي لمقهى ركن", ownerId: biz.id, done: false },
+    ],
+  });
+
+  // ── سجل التواصل مع العملاء ──
+  await db.insert(clientActivities).values([
+    { clientId: client("متجر زاد للمواد الغذائية"), kind: "meeting", date: addDays(today, -12), summary: "اجتماع تعرّف في الفرع الرئيسي: ثلاثة فروع، والولاء حالياً بطاقات ورقية." },
+    { clientId: client("متجر زاد للمواد الغذائية"), kind: "whatsapp", date: addDays(today, -4), summary: "أُرسل العرض. طلب المالك مهلة أسبوع للمراجعة مع شريكه." },
+    { clientId: client("مقهى ركن"), kind: "call", date: addDays(today, -9), summary: "مكالمة بعد الفعالية: مهتمون بالطلب المسبق من الجوال قبل رمضان." },
+    { clientId: client("مؤسسة الواحة العقارية"), kind: "note", date: addDays(today, -20), summary: "طلبوا تقريراً شهرياً بنسب الإشغال ضمن المرحلة الثانية." },
+  ]);
+
+  // ── طلبات الدعم ──
+  const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000);
+  await db.insert(tickets).values([
+    {
+      title: "لا تصل رسائل التذكير لبعض المرضى",
+      details: "المواعيد بعد الساعة 9 مساءً لا تُرسل لها رسائل.",
+      clientId: client("عيادات لمسة"),
+      projectId: pCare.id,
+      priority: "high",
+      status: "in_progress",
+      channel: "whatsapp",
+      assigneeId: tech.id,
+      openedAt: hoursAgo(20),
+      firstResponseAt: hoursAgo(19),
+    },
+    {
+      title: "إضافة مستخدم جديد لمحاسب المؤسسة",
+      clientId: client("مؤسسة الواحة العقارية"),
+      projectId: pUnits.id,
+      priority: "normal",
+      status: "waiting",
+      channel: "email",
+      assigneeId: tech.id,
+      openedAt: hoursAgo(30),
+      firstResponseAt: hoursAgo(28),
+      waitingSince: hoursAgo(26),
+    },
+    {
+      title: "تعديل رقم الجوال في تذييل الموقع",
+      clientId: client("مكتب أفق للاستشارات"),
+      projectId: pSite.id,
+      priority: "low",
+      status: "resolved",
+      channel: "whatsapp",
+      assigneeId: biz.id,
+      openedAt: hoursAgo(24 * 9),
+      firstResponseAt: hoursAgo(24 * 9 - 1),
+      resolvedAt: hoursAgo(24 * 8),
+      resolution: "عُدّل الرقم ونُشر.",
+    },
+  ]);
+
+  // ── مساهمات المؤسسين (أمثلة) ──
+  await db.insert(contributions).values([
+    { partnerId: tech.id, kind: "asset", title: "منصة إدارة الوحدات كما بُنيت قبل الشركة", value: 8000, date: on(-3, 1), notes: "قيمة تقديرية للنقاش" },
+    { partnerId: biz.id, kind: "cash", title: "رسوم وثيقة العمل الحر والنطاق", value: 600, date: on(-2, 20) },
+  ]);
 }

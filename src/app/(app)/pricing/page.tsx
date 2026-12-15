@@ -13,7 +13,7 @@ export const metadata: Metadata = { title: "التسعير" };
 
 function Term({ label, value, tone }: { label: string; value: string; tone?: "result" }) {
   return (
-    <div className={tone === "result" ? "rounded-lg bg-primary-soft px-3.5 py-2.5" : "rounded-lg bg-surface-2 px-3.5 py-2.5"}>
+    <div className={tone === "result" ? "rounded-sm bg-primary-soft px-3.5 py-2.5" : "rounded-sm bg-surface-2 px-3.5 py-2.5"}>
       <p className="text-[11.5px] text-ink-3">{label}</p>
       <p className={tone === "result" ? "text-base font-bold text-primary-ink" : "text-base font-semibold"}>{value}</p>
     </div>
@@ -123,14 +123,14 @@ export default async function PricingPage() {
           )}
         </div>
 
-        <div className="table-wrap mt-5 rounded-lg border border-line">
+        <div className="table-wrap mt-5 rounded-sm border border-line">
           <table className="table">
             <thead>
               <tr>
                 <th>الشريك</th>
                 <th className="cell-num">ساعات/أسبوع</th>
-                <th className="cell-num">قابلة للفوترة/سنة</th>
-                <th className="cell-num">سعر ساعته الحقيقي</th>
+                <th className="cell-num max-sm:hidden">قابلة للفوترة/سنة</th>
+                <th className="cell-num max-sm:hidden">سعر ساعته الحقيقي</th>
                 <th className="cell-num">تكلفة ساعته المبيعة</th>
               </tr>
             </thead>
@@ -139,8 +139,8 @@ export default async function PricingPage() {
                 <tr key={p.id}>
                   <td className="font-medium">{p.name}</td>
                   <td className="cell-num">{num(p.weeklyHours, 1)}</td>
-                  <td className="cell-num">{num(p.billableHours, 0)}</td>
-                  <td className="cell-num">{money(p.hourlyCost, { digits: 0 })}</td>
+                  <td className="cell-num max-sm:hidden">{num(p.billableHours, 0)}</td>
+                  <td className="cell-num max-sm:hidden">{money(p.hourlyCost, { digits: 0 })}</td>
                   <td className="cell-num font-semibold">{money(p.loadedPerHour, { digits: 0 })}</td>
                 </tr>
               ))}
@@ -149,7 +149,7 @@ export default async function PricingPage() {
         </div>
         <p className="mt-2 text-xs text-ink-3">
           تُعدَّل هذه الأرقام من{" "}
-          <Link href="/settings" className="font-semibold text-primary-ink hover:underline">
+          <Link href="/settings?tab=pricing" className="font-semibold text-primary-ink hover:underline">
             الإعدادات
           </Link>{" "}
           و
@@ -190,33 +190,45 @@ export default async function PricingPage() {
             <table className="table">
               <thead>
                 <tr>
-                  <th>الرقم</th>
+                  <th className="max-md:hidden">الرقم</th>
                   <th>العرض</th>
-                  <th>الحالة</th>
-                  <th className="cell-num">الساعات</th>
-                  <th className="cell-num">الهامش</th>
+                  <th className="max-md:hidden">الحالة</th>
+                  <th className="cell-num max-md:hidden">الساعات</th>
+                  <th className="cell-num max-sm:hidden">الهامش</th>
                   <th className="cell-num">السعر</th>
-                  <th>التاريخ</th>
+                  <th className="max-md:hidden">التاريخ</th>
                   <th className="cell-actions" />
                 </tr>
               </thead>
               <tbody>
                 {quotes.map((q) => (
                   <tr key={q.id}>
-                    <td className="whitespace-nowrap text-ink-3" dir="ltr">{q.number}</td>
-                    <td className="min-w-52">
+                    <td className="whitespace-nowrap text-ink-3 max-md:hidden" dir="ltr">{q.number}</td>
+                    <td className="md:min-w-52">
                       <Link href={`/pricing/${q.id}`} className="font-medium hover:underline">
                         {q.title}
                       </Link>
                       {q.clientName && <span className="block text-xs text-ink-3">{q.clientName}</span>}
+                      <span className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-3 md:hidden">
+                        <Badge tone={QUOTE_STATUSES[q.status].tone}>{QUOTE_STATUSES[q.status].label}</Badge>
+                        <span dir="ltr">{q.number}</span>
+                        <span>{date(q.createdAt.toISOString())}</span>
+                      </span>
                     </td>
-                    <td><Badge tone={QUOTE_STATUSES[q.status].tone}>{QUOTE_STATUSES[q.status].label}</Badge></td>
-                    <td className="cell-num text-ink-2">{num(q.totalHours, 1)}</td>
-                    <td className="cell-num">
+                    <td className="max-md:hidden">
+                      <Badge tone={QUOTE_STATUSES[q.status].tone}>{QUOTE_STATUSES[q.status].label}</Badge>
+                      {q.acceptedByName ? (
+                        <span className="mt-1 block text-xs text-ink-3">قبِله العميل من الرابط</span>
+                      ) : q.shared ? (
+                        <span className="mt-1 block text-xs whitespace-nowrap text-ink-3">{q.viewCount > 0 ? `فتحه العميل ${q.viewCount} ${q.viewCount > 2 && q.viewCount < 11 ? "مرات" : "مرة"}` : "لم يُفتح بعد"}</span>
+                      ) : null}
+                    </td>
+                    <td className="cell-num text-ink-2 max-md:hidden">{num(q.totalHours, 1)}</td>
+                    <td className="cell-num max-sm:hidden">
                       <span className={q.marginPct < settings.minMarginPct ? "font-semibold text-warning" : ""}>{pct(q.marginPct)}</span>
                     </td>
                     <td className="cell-num font-semibold">{money(q.price, { digits: 0 })}</td>
-                    <td className="whitespace-nowrap text-ink-2">{date(q.createdAt.toISOString())}</td>
+                    <td className="whitespace-nowrap text-ink-2 max-md:hidden">{date(q.createdAt.toISOString())}</td>
                     <td className="cell-actions">
                       {q.status !== "accepted" && <DeleteButton action={deleteQuote.bind(null, q.id)} confirm={`حذف العرض ${q.number}؟`} />}
                     </td>

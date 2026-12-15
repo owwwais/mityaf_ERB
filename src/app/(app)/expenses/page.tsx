@@ -1,17 +1,19 @@
 import type { Metadata } from "next";
-import { Pencil, Plus, Receipt, Repeat } from "lucide-react";
+import { Paperclip, Pencil, Plus, Receipt, Repeat } from "lucide-react";
 import { Meter, type MeterStatus } from "@/components/charts";
 import { MonthNav, SearchFilter, SelectFilter } from "@/components/filters";
 import { ActionButton, DeleteButton } from "@/components/form";
 import { Modal } from "@/components/modal";
 import { Badge, Card, EmptyState, PageHeader, Stat, Tabs } from "@/components/ui";
-import { currentMonth, dateShort, isMonth, money, monthLabel, pct } from "@/lib/format";
+import { currentMonth, dateShort, isMonth, money, monthLabel, num, pct } from "@/lib/format";
 import { getSettings } from "@/modules/core/queries";
 import { deleteExpense, recordOperatingCost } from "@/modules/finance/actions";
 import { ExpenseForm } from "@/modules/finance/components/forms";
 import { CYCLES, EXPENSE_TABS, TREASURY_LABEL } from "@/modules/finance/constants";
 import { getFormLookups } from "@/modules/finance/lookups";
 import { listExpenses, listOperatingCosts, monthTotals, recordedOperatingCostIds } from "@/modules/finance/queries";
+import { expenseApprovalStates } from "@/modules/governance/queries";
+import { APPROVAL_STATUSES, type ApprovalStatus } from "@/modules/governance/rules";
 
 export const metadata: Metadata = { title: "المصروفات" };
 
@@ -30,6 +32,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
     listOperatingCosts(),
     recordedOperatingCostIds(month),
   ]);
+  const approvalOf = await expenseApprovalStates(rows.map((e) => e.id));
 
   const cap = settings.monthlyExpenseCap;
   // السقف يخص المصروف التشغيلي العام؛ تكاليف المشاريع المباشرة يغطيها سعر المشروع.
@@ -78,7 +81,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
         >
           <ul className="flex flex-wrap gap-2">
             {pending.map((c) => (
-              <li key={c.id} className="flex items-center gap-3 rounded-lg border border-line py-1.5 ps-3 pe-1.5">
+              <li key={c.id} className="flex items-center gap-3 rounded-sm border border-line py-1.5 ps-3 pe-1.5">
                 <span className="text-sm">
                   {c.name} <span className="font-semibold">{money(c.amount, { digits: 0 })}</span>
                   <span className="text-ink-3"> · {CYCLES[c.cycle].label}</span>
@@ -127,34 +130,61 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
             <table className="table">
               <thead>
                 <tr>
-                  <th>التاريخ</th>
+                  <th className="max-md:hidden">التاريخ</th>
                   <th>الوصف</th>
-                  <th>الفئة</th>
-                  <th>المشروع</th>
-                  <th>دُفع من</th>
+                  <th className="max-md:hidden">الفئة</th>
+                  <th className="max-md:hidden">المشروع</th>
+                  <th className="max-md:hidden">دُفع من</th>
                   <th className="cell-num">المبلغ</th>
                   <th className="cell-actions" />
                 </tr>
               </thead>
               <tbody>
                 {rows.map((e) => (
-                  <tr key={e.id}>
-                    <td className="whitespace-nowrap text-ink-2">{dateShort(e.date)}</td>
-                    <td className="min-w-44">
+                  <tr key={e.id} id={`expense-${e.id}`}>
+                    <td className="whitespace-nowrap text-ink-2 max-md:hidden">{dateShort(e.date)}</td>
+                    <td className="md:min-w-44">
                       <span className="font-medium">{e.description}</span>
                       {e.operatingCostId && <Repeat size={13} className="ms-1.5 inline text-ink-3" aria-label="بند متكرر" />}
+                      {e.attachmentId && (
+                        <a href={`/attachments/${e.attachmentId}`} target="_blank" rel="noreferrer" className="ms-1.5 inline-flex text-ink-3 hover:text-ink" aria-label="عرض الإيصال" title="عرض الإيصال">
+                          <Paperclip size={13} />
+                        </a>
+                      )}
+                      {(() => {
+                        const a = approvalOf.get(e.id);
+                        // الموافقة على المبلغ الحالي لا تحتاج شارة؛ المعلّق والمعترض عليه يحتاجان انتباهاً.
+                        if (!a || a.status === "approved") return null;
+                        const meta = APPROVAL_STATUSES[a.status as ApprovalStatus];
+                        return (
+                          <span className="ms-2 inline-block align-middle">
+                            <Badge tone={meta.tone}>{meta.label}</Badge>
+                          </span>
+                        );
+                      })()}
                       {e.vendor && <span className="block text-xs text-ink-3">{e.vendor}</span>}
+                      {/* على الجوال: الأعمدة المخفية تُختصر في سطر واحد */}
+                      <span className="mt-0.5 block text-xs leading-relaxed text-ink-3 md:hidden">
+                        {[dateShort(e.date), e.categoryName, e.projectName, e.paidByName ?? TREASURY_LABEL].filter(Boolean).join(" · ")}
+                      </span>
                     </td>
-                    <td>{e.categoryName ? <Badge>{e.categoryName}</Badge> : <span className="text-ink-3">—</span>}</td>
-                    <td className="text-ink-2">{e.projectName ?? <span className="text-ink-3">عام</span>}</td>
-                    <td className="whitespace-nowrap text-ink-2">{e.paidByName ?? TREASURY_LABEL}</td>
-                    <td className="cell-num font-semibold">{money(e.amount)}</td>
+                    <td className="max-md:hidden">{e.categoryName ? <Badge>{e.categoryName}</Badge> : <span className="text-ink-3">—</span>}</td>
+                    <td className="text-ink-2 max-md:hidden">{e.projectName ?? <span className="text-ink-3">عام</span>}</td>
+                    <td className="whitespace-nowrap text-ink-2 max-md:hidden">{e.paidByName ?? TREASURY_LABEL}</td>
+                    <td className="cell-num font-semibold">
+                      {money(e.amount)}
+                      {e.currency !== "SAR" && e.originalAmount != null && (
+                        <span className="block text-xs font-normal text-ink-3" dir="ltr">
+                          {num(e.originalAmount)} {e.currency}
+                        </span>
+                      )}
+                    </td>
                     <td className="cell-actions">
                       <div className="flex items-center">
                         <Modal trigger={<Pencil size={15} />} triggerClassName="btn btn-ghost btn-icon text-ink-3" triggerLabel="تعديل" title="تعديل مصروف">
                           <ExpenseForm expense={e} lookups={lookups} />
                         </Modal>
-                        <DeleteButton action={deleteExpense.bind(null, e.id)} confirm={`حذف «${e.description}»؟`} />
+                        <DeleteButton action={deleteExpense.bind(null, e.id)} undoable />
                       </div>
                     </td>
                   </tr>
@@ -162,9 +192,10 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
               </tbody>
               <tfoot>
                 <tr>
-                  <td colSpan={5} className="border-t border-line px-4 py-3 text-sm text-ink-3">
+                  <td className="border-t border-line px-4 py-3 text-sm text-ink-3">
                     {rows.length} حركة{filtered ? " (بعد التصفية)" : ""}
                   </td>
+                  <td colSpan={4} className="border-t border-line max-md:hidden" />
                   <td className="cell-num border-t border-line px-4 py-3 font-bold">{money(shownTotal)}</td>
                   <td className="border-t border-line" />
                 </tr>

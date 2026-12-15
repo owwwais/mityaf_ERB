@@ -18,16 +18,20 @@ import { getPricingContext } from "@/modules/pricing/queries";
 import { deleteProject, deleteTimeLog } from "@/modules/projects/actions";
 import { ProjectForm, TimeLogForm } from "@/modules/projects/components/forms";
 import { BILLING, projectStatusMeta } from "@/modules/projects/constants";
-import { getProject, listTimeLogs } from "@/modules/projects/queries";
+import { getProject, getSchedule, listTimeLogs } from "@/modules/projects/queries";
+import { ScheduleCard } from "@/modules/projects/components/schedule-card";
 
 export const metadata: Metadata = { title: "مشروع" };
 
-export default async function ProjectPage({ params }: { params: Promise<{ id: string }> }) {
+const LOGS_SHOWN = 15;
+
+export default async function ProjectPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ logs?: string }> }) {
   const { id } = await params;
+  const allLogs = (await searchParams).logs === "all";
   const project = await getProject(id);
   if (!project) notFound();
 
-  const [settings, lookups, clients, logs, payments, expenses, { model, rules }] = await Promise.all([
+  const [settings, lookups, clients, logs, payments, expenses, { model, rules }, schedule] = await Promise.all([
     getSettings(),
     getFormLookups(),
     clientOptions(),
@@ -35,6 +39,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
     listPayments({ projectId: id }),
     listExpenses({ projectId: id }),
     getPricingContext(),
+    getSchedule(project),
   ]);
 
   const meta = projectStatusMeta(project.status);
@@ -46,7 +51,9 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
   // للمقطوع نقيس على السعر المتفق عليه؛ للشهري على ما حُصّل فعلاً.
   const revenueBasis = monthly ? project.collected : project.price;
   const profit = revenueBasis - realCost;
-  const margin = revenueBasis > 0 ? (profit / revenueBasis) * 100 : 0;
+  // الهامش على عملنا: التكاليف المباشرة تمر إلى العميل بلا هامش.
+  const workRevenue = revenueBasis - project.directCost;
+  const margin = workRevenue > 0 ? (profit / workRevenue) * 100 : revenueBasis > 0 ? -100 : 0;
   const overrun = !monthly && project.estimatedHours > 0 && project.overrunPct > settings.hoursOverrunAlertPct;
   const split = distribute(project.collected - project.directCost, project, rules, rules.partnerShares);
   const hasMoney = project.collected > 0 || project.directCost > 0;
@@ -61,9 +68,23 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
         description={
           <span className="flex flex-wrap items-center gap-2">
             <Badge tone={meta.tone}>{meta.label}</Badge>
-            <span>{project.clientName ?? "بلا عميل"}</span>
+            {project.clientId ? (
+              <Link href={`/clients/${project.clientId}`} className="hover:underline">
+                {project.clientName}
+              </Link>
+            ) : (
+              <span>بلا عميل</span>
+            )}
             <span className="text-ink-3">· {project.type === "joint" ? "مشترك" : "فردي"} · {BILLING[project.billing]}</span>
-            {project.dueDate && <span className="text-ink-3">· التسليم {date(project.dueDate)}</span>}
+            {project.deliveredAt ? (
+              <span className={project.dueDate && project.deliveredAt > project.dueDate ? "text-danger" : "text-ink-3"}>
+                · سُلّم {date(project.deliveredAt)}
+                {project.dueDate && (project.deliveredAt > project.dueDate ? ` بعد موعده (${date(project.dueDate)})` : " في موعده")}
+              </span>
+            ) : (
+              project.dueDate && <span className="text-ink-3">· التسليم {date(project.dueDate)}</span>
+            )}
+            {project.basedOnProduct && <span className="text-ink-3">· مبني على منتج جاهز</span>}
             {project.quoteId && (
               <Link href={`/pricing/${project.quoteId}`} className="font-semibold text-primary-ink hover:underline">
                 عرض السعر
@@ -112,12 +133,14 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
           label={monthly ? "الربح الحقيقي حتى الآن" : "الربح الحقيقي المتوقع"}
           value={money(profit, { digits: 0 })}
           tone={profit < 0 ? "danger" : margin < settings.minMarginPct ? "warning" : "success"}
-          hint={`هامش ${pct(margin)} بعد احتساب الوقت`}
+          hint={`هامش عملنا ${pct(margin)} بعد احتساب الوقت`}
         />
       </div>
 
       <div className="grid items-start gap-5 lg:grid-cols-3">
         <div className="space-y-5 lg:col-span-2">
+          {project.billing === "one_time" && <ScheduleCard project={project} schedule={schedule} lookups={lookups} downPaymentPct={settings.downPaymentPct} />}
+
           <Card
             flush
             title="سجل الساعات"
@@ -147,19 +170,31 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
                     </tr>
                   </thead>
                   <tbody>
-                    {logs.map((l) => (
+                    {(allLogs ? logs : logs.slice(0, LOGS_SHOWN)).map((l) => (
                       <tr key={l.id}>
                         <td className="whitespace-nowrap text-ink-2">{dateShort(l.date)}</td>
                         <td className="whitespace-nowrap">{l.partnerName}</td>
                         <td className="text-ink-2">{l.note || "—"}</td>
                         <td className="cell-num font-semibold">{hours(l.hours)}</td>
                         <td className="cell-actions">
-                          <DeleteButton action={deleteTimeLog.bind(null, l.id)} />
+                          <div className="flex items-center">
+                            <Modal trigger={<Pencil size={15} />} triggerClassName="btn btn-ghost btn-icon text-ink-3" triggerLabel="تعديل" title="تعديل سجل ساعات">
+                              <TimeLogForm projectId={project.id} partners={lookups.partners} myPartnerId={lookups.myPartnerId} today={lookups.today} log={l} />
+                            </Modal>
+                            <DeleteButton action={deleteTimeLog.bind(null, l.id)} undoable />
+                          </div>
                         </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
+              </div>
+            )}
+            {logs.length > LOGS_SHOWN && (
+              <div className="border-t border-line px-5 py-3 text-center">
+                <Link href={allLogs ? `/projects/${project.id}` : `/projects/${project.id}?logs=all`} scroll={false} className="text-sm font-semibold text-primary-ink hover:underline">
+                  {allLogs ? "عرض الأحدث فقط" : `عرض كل السجل (${logs.length} جلسة)`}
+                </Link>
               </div>
             )}
           </Card>
@@ -186,7 +221,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
                         <td className="whitespace-nowrap text-ink-2">استلمها {p.receivedByName ?? TREASURY_LABEL}</td>
                         <td className="cell-num font-semibold text-success">{money(p.amount)}</td>
                         <td className="cell-actions">
-                          <DeleteButton action={deletePayment.bind(null, p.id)} />
+                          <DeleteButton action={deletePayment.bind(null, p.id)} undoable />
                         </td>
                       </tr>
                     ))}
@@ -219,7 +254,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
                         <td className="whitespace-nowrap text-ink-2">دفعها {e.paidByName ?? TREASURY_LABEL}</td>
                         <td className="cell-num font-semibold">{money(e.amount)}</td>
                         <td className="cell-actions">
-                          <DeleteButton action={deleteExpense.bind(null, e.id)} />
+                          <DeleteButton action={deleteExpense.bind(null, e.id)} undoable />
                         </td>
                       </tr>
                     ))}
@@ -237,7 +272,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
             <Row label="تكاليف مباشرة" value={money(-project.directCost, { digits: 0 })} />
             <div className="border-t border-line">
               <Row label="الربح" value={money(profit, { digits: 0, sign: true })} strong />
-              <Row label="الهامش" value={pct(margin)} />
+              <Row label="هامش عملنا" value={pct(margin)} />
             </div>
             {!monthly && project.hoursLogged > 0 && (
               <p className="mt-2 text-xs leading-relaxed text-ink-3">

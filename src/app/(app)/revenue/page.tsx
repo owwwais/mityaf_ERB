@@ -6,14 +6,17 @@ import { MonthNav } from "@/components/filters";
 import { DeleteButton } from "@/components/form";
 import { Modal } from "@/components/modal";
 import { Badge, Card, EmptyState, PageHeader, Stat } from "@/components/ui";
-import { currentMonth, dateShort, isMonth, money, monthLabel, pct } from "@/lib/format";
+import { currentMonth, dateShort, days, isMonth, money, monthLabel, pct } from "@/lib/format";
 import { getSettings } from "@/modules/core/queries";
+import { PaymentDocuments } from "@/modules/documents/components/payment-documents";
+import { billingSetup, invoicesForPayments } from "@/modules/documents/queries";
 import { deletePayment } from "@/modules/finance/actions";
 import { PaymentForm } from "@/modules/finance/components/forms";
 import { PAYMENT_KINDS, TREASURY_LABEL, type PaymentKind } from "@/modules/finance/constants";
 import { getFormLookups } from "@/modules/finance/lookups";
 import { listPayments, monthTotals } from "@/modules/finance/queries";
-import { listProjects } from "@/modules/projects/queries";
+import { INSTALLMENT_STATUSES } from "@/modules/projects/constants";
+import { listProjects, scheduleOverview } from "@/modules/projects/queries";
 
 export const metadata: Metadata = { title: "الإيرادات" };
 
@@ -22,19 +25,30 @@ export default async function RevenuePage({ searchParams }: { searchParams: Prom
   const now = currentMonth();
   const month = isMonth(sp.month) && sp.month <= now ? sp.month : now;
 
-  const [settings, lookups, rows, totals, projects] = await Promise.all([
+  const [settings, lookups, rows, totals, projects, schedules, billing] = await Promise.all([
     getSettings(),
     getFormLookups({ withClients: true }),
     listPayments({ month }),
     monthTotals(month),
     listProjects(),
+    scheduleOverview(),
+    billingSetup(),
   ]);
+  const invoiced = await invoicesForPayments(rows.map((p) => p.id));
 
   const target = settings.monthlyRevenueTarget;
   const reached = target > 0 ? (totals.revenue / target) * 100 : 0;
   const status: MeterStatus = reached >= 100 ? "good" : reached >= 50 ? "warning" : "critical";
   const receivables = projects.filter((p) => p.outstanding > 0).sort((a, b) => b.outstanding - a.outstanding);
   const outstanding = receivables.reduce((s, p) => s + p.outstanding, 0);
+  const nextByProject = new Map(schedules.map((r) => [r.projectId, r.schedule]));
+  // المتأخر أولاً، ثم الأقرب استحقاقاً، ثم الأكبر مبلغاً.
+  const rank = (id: string) => {
+    const s = nextByProject.get(id);
+    return s?.overdue ? 0 : s?.next?.effectiveDue ? 1 : 2;
+  };
+  receivables.sort((a, b) => rank(a.id) - rank(b.id) || (nextByProject.get(a.id)?.next?.effectiveDue ?? "9").localeCompare(nextByProject.get(b.id)?.next?.effectiveDue ?? "9") || b.outstanding - a.outstanding);
+  const overdueTotal = schedules.reduce((s, r) => s + r.schedule.overdue, 0);
 
   return (
     <>
@@ -42,7 +56,7 @@ export default async function RevenuePage({ searchParams }: { searchParams: Prom
         title="الإيرادات"
         description="ما دخل فعلاً (أساس نقدي): كل دفعة، من أي مشروع، ومن استلمها."
         actions={
-          <Modal trigger={<><Plus size={17} /> دفعة مستلمة</>} title="تسجيل دفعة مستلمة">
+          <Modal trigger={<><Plus size={17} /> دفعة مستلمة</>} title="تسجيل دفعة مستلمة" autoOpenParam="payment">
             <PaymentForm lookups={lookups} />
           </Modal>
         }
@@ -63,7 +77,12 @@ export default async function RevenuePage({ searchParams }: { searchParams: Prom
           tone={totals.net < 0 ? "danger" : undefined}
           hint={`بعد مصروفات ${money(totals.expenses, { digits: 0 })}`}
         />
-        <Stat label="مستحقات لم تُحصَّل" value={money(outstanding, { digits: 0 })} hint={`${receivables.length} مشروع بمبالغ متبقية`} />
+        <Stat
+          label="مستحقات لم تُحصَّل"
+          value={money(outstanding, { digits: 0 })}
+          tone={overdueTotal > 0 ? "danger" : undefined}
+          hint={overdueTotal > 0 ? `منها ${money(overdueTotal, { digits: 0 })} متأخرة عن موعدها` : `${receivables.length} مشروع بمبالغ متبقية`}
+        />
       </div>
 
       <div className="grid items-start gap-5 lg:grid-cols-3">
@@ -75,10 +94,10 @@ export default async function RevenuePage({ searchParams }: { searchParams: Prom
               <table className="table">
                 <thead>
                   <tr>
-                    <th>التاريخ</th>
+                    <th className="max-md:hidden">التاريخ</th>
                     <th>المشروع / العميل</th>
-                    <th>النوع</th>
-                    <th>استلمها</th>
+                    <th className="max-md:hidden">النوع</th>
+                    <th className="max-md:hidden">استلمها</th>
                     <th className="cell-num">المبلغ</th>
                     <th className="cell-actions" />
                   </tr>
@@ -86,26 +105,34 @@ export default async function RevenuePage({ searchParams }: { searchParams: Prom
                 <tbody>
                   {rows.map((p) => (
                     <tr key={p.id}>
-                      <td className="whitespace-nowrap text-ink-2">{dateShort(p.date)}</td>
-                      <td className="min-w-44">
+                      <td className="whitespace-nowrap text-ink-2 max-md:hidden">{dateShort(p.date)}</td>
+                      <td className="md:min-w-44">
                         {p.projectId ? (
                           <Link href={`/projects/${p.projectId}`} className="font-medium hover:underline">
                             {p.projectName}
+                          </Link>
+                        ) : p.subscriptionId ? (
+                          <Link href="/subscriptions" className="font-medium hover:underline">
+                            اشتراك{p.subscriptionLabel ? `: ${p.subscriptionLabel}` : ""}
                           </Link>
                         ) : (
                           <span className="font-medium">إيراد عام</span>
                         )}
                         {p.clientName && <span className="block text-xs text-ink-3">{p.clientName}</span>}
+                        <span className="mt-0.5 block text-xs leading-relaxed text-ink-3 md:hidden">
+                          {[dateShort(p.date), PAYMENT_KINDS[p.kind as PaymentKind] ?? p.kind, `استلمها ${p.receivedByName ?? TREASURY_LABEL}`].join(" · ")}
+                        </span>
                       </td>
-                      <td><Badge>{PAYMENT_KINDS[p.kind as PaymentKind] ?? p.kind}</Badge></td>
-                      <td className="whitespace-nowrap text-ink-2">{p.receivedByName ?? TREASURY_LABEL}</td>
+                      <td className="max-md:hidden"><Badge>{PAYMENT_KINDS[p.kind as PaymentKind] ?? p.kind}</Badge></td>
+                      <td className="whitespace-nowrap text-ink-2 max-md:hidden">{p.receivedByName ?? TREASURY_LABEL}</td>
                       <td className="cell-num font-semibold text-success">{money(p.amount)}</td>
                       <td className="cell-actions">
                         <div className="flex items-center">
+                          <PaymentDocuments payment={p} invoice={invoiced.get(p.id)} billing={billing} />
                           <Modal trigger={<Pencil size={15} />} triggerClassName="btn btn-ghost btn-icon text-ink-3" triggerLabel="تعديل" title="تعديل دفعة">
                             <PaymentForm payment={p} lookups={lookups} />
                           </Modal>
-                          <DeleteButton action={deletePayment.bind(null, p.id)} />
+                          <DeleteButton action={deletePayment.bind(null, p.id)} undoable />
                         </div>
                       </td>
                     </tr>
@@ -116,7 +143,7 @@ export default async function RevenuePage({ searchParams }: { searchParams: Prom
           )}
         </Card>
 
-        <Card title="مستحقات على العملاء" description="سعر المشروع ناقص ما حُصّل منه">
+        <Card title="مستحقات على العملاء" description="المتأخر أولاً، ثم الأقرب استحقاقاً">
           {receivables.length === 0 ? (
             <p className="text-sm text-ink-3">لا مبالغ متبقية على المشاريع.</p>
           ) : (
@@ -130,6 +157,18 @@ export default async function RevenuePage({ searchParams }: { searchParams: Prom
                     <p className="text-xs text-ink-3">
                       حُصّل {money(p.collected, { digits: 0 })} من {money(p.price, { digits: 0 })}
                     </p>
+                    {(() => {
+                      const next = nextByProject.get(p.id)?.next;
+                      if (!next) return null;
+                      const meta = INSTALLMENT_STATUSES[next.status];
+                      return (
+                        <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-ink-2">
+                          <Badge tone={meta.tone}>{next.status === "overdue" ? `متأخر ${days(next.daysLate)}` : meta.label}</Badge>
+                          {next.title} · {money(next.remaining, { digits: 0 })}
+                          {next.effectiveDue && next.status !== "overdue" ? ` · ${dateShort(next.effectiveDue)}` : ""}
+                        </p>
+                      );
+                    })()}
                   </div>
                   <span className="shrink-0 text-sm font-bold">{money(p.outstanding, { digits: 0 })}</span>
                 </li>

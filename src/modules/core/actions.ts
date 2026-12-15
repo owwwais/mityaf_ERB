@@ -2,13 +2,18 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { and, count, eq, ne } from "drizzle-orm";
+import { and, count, eq, isNotNull, ne } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
 import {
+  activityLog,
+  clientActivities,
   clients,
+  contributions,
   expenseCategories,
   expenses,
+  installments,
+  invoices,
   operatingCosts,
   partners,
   payments,
@@ -16,9 +21,13 @@ import {
   quotes,
   services,
   settings,
+  subscriptions,
+  tickets,
+  approvals,
   timeLogs,
   transfers,
   users,
+  weeklyReviews,
 } from "@/db/schema";
 import {
   clearLoginFailures,
@@ -42,10 +51,12 @@ import {
   zPct,
   zRequiredText,
   zText,
+  zVatNumber,
   type ActionResult,
 } from "@/lib/validation";
 import { ensureDefaults } from "./defaults";
 import { seedDemo } from "./demo";
+import { actorOf, audit } from "./audit";
 
 const zEmail = z.preprocess((v) => (typeof v === "string" ? v.trim().toLowerCase() : v), z.email("البريد الإلكتروني غير صحيح"));
 const zPassword = z.string().min(8, "كلمة المرور: 8 أحرف على الأقل").max(200);
@@ -106,6 +117,7 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
     return fail("البريد أو كلمة المرور غير صحيحة.");
   }
   clearLoginFailures(email);
+  await audit(actorOf(user), { action: "login", entity: "system", summary: "سجّل الدخول" });
   await createSession(user.id);
   redirect("/");
 }
@@ -140,6 +152,26 @@ const settingsSchemas = {
     quoteValidityDays: zNumber("صلاحية العرض", { min: 1, max: 365 }),
     quoteTerms: zText(1000),
   }),
+  currency: z.object({
+    fxUSD: zNumber("سعر الدولار", { positive: true }),
+    fxEUR: zNumber("سعر اليورو", { positive: true }),
+    fxGBP: zNumber("سعر الجنيه", { positive: true }),
+    fxAED: zNumber("سعر الدرهم", { positive: true }),
+  }),
+  support: z.object({
+    slaUrgent: zNumber("مهلة العاجل", { positive: true, max: 2000 }),
+    slaHigh: zNumber("مهلة المرتفع", { positive: true, max: 2000 }),
+    slaNormal: zNumber("مهلة العادي", { positive: true, max: 2000 }),
+    slaLow: zNumber("مهلة المنخفض", { positive: true, max: 2000 }),
+  }),
+  governance: z.object({
+    expenseApprovalThreshold: zNumber("حد موافقة المصروف"),
+  }),
+  billing: z.object({
+    vatNumber: zVatNumber,
+    crNumber: zText(30),
+    companyAddress: zText(300),
+  }),
   distribution: z
     .object({
       treasuryPct: zPct("نسبة الخزينة"),
@@ -149,18 +181,29 @@ const settingsSchemas = {
     .refine((v) => v.finderPct + v.executorPct <= 100, { message: "مجموع نسبتي الجالب والمنفّذ يتجاوز 100٪", path: ["executorPct"] }),
 };
 
+const SETTINGS_SECTION_LABEL: Record<string, string> = { company: "الشركة", pricing: "التسعير", distribution: "توزيع الأرباح", currency: "أسعار الصرف", support: "مهل الدعم", governance: "موافقة الطرفين", billing: "الفوترة" };
+
 export async function saveSettings(section: keyof typeof settingsSchemas, formData: FormData): Promise<ActionResult> {
-  await requireAdmin();
+  const admin = await requireAdmin();
   const parsed = settingsSchemas[section].safeParse(formObject(formData));
   if (!parsed.success) return invalid(parsed.error);
   const db = await getDb();
-  const values = { ...parsed.data } as Record<string, unknown>;
+  let values = { ...parsed.data } as Record<string, unknown>;
+  if (section === "currency") {
+    const v = parsed.data as z.infer<typeof settingsSchemas.currency>;
+    values = { fxRates: { USD: v.fxUSD, EUR: v.fxEUR, GBP: v.fxGBP, AED: v.fxAED } };
+  }
+  if (section === "support") {
+    const v = parsed.data as z.infer<typeof settingsSchemas.support>;
+    values = { slaHours: { urgent: v.slaUrgent, high: v.slaHigh, normal: v.slaNormal, low: v.slaLow } };
+  }
   if ("workingWeeks" in values) values.workingWeeks = Math.round(values.workingWeeks as number);
   if ("quoteValidityDays" in values) values.quoteValidityDays = Math.round(values.quoteValidityDays as number);
   await db
     .update(settings)
     .set({ ...values, updatedAt: new Date() })
     .where(eq(settings.id, 1));
+  await audit(actorOf(admin), { action: "settings", entity: "settings", entityId: section, summary: `عدّل إعدادات ${SETTINGS_SECTION_LABEL[section] ?? section}`, snapshot: { values } });
   revalidatePath("/", "layout");
   return { ok: true, message: "حُفظت الإعدادات." };
 }
@@ -177,12 +220,18 @@ const partnerSchema = z.object({
 });
 
 export async function savePartner(id: string | null, formData: FormData): Promise<ActionResult> {
-  await requireAdmin();
+  const admin = await requireAdmin();
   const parsed = partnerSchema.safeParse(formObject(formData));
   if (!parsed.success) return invalid(parsed.error);
   const db = await getDb();
   if (id) await db.update(partners).set(parsed.data).where(eq(partners.id, id));
   else await db.insert(partners).values(parsed.data);
+  await audit(actorOf(admin), {
+    action: id ? "update" : "create",
+    entity: "partner",
+    entityId: id,
+    summary: `${id ? "عدّل" : "أضاف"} الشريك «${parsed.data.name}» (حصة ${parsed.data.profitSharePct}٪، ${parsed.data.weeklyHours} ساعة أسبوعياً)`,
+  });
   revalidatePath("/", "layout");
   return { ok: true };
 }
@@ -221,6 +270,12 @@ export async function saveUser(id: string | null, formData: FormData): Promise<A
     if (!password) return { ok: false, message: "كلمة المرور مطلوبة للمستخدم الجديد.", fieldErrors: { password: "حقل مطلوب" } };
     await db.insert(users).values({ ...data, passwordHash: await hashPassword(password) });
   }
+  await audit(actorOf(admin), {
+    action: id ? "update" : "create",
+    entity: "user",
+    entityId: id,
+    summary: `${id ? "عدّل" : "أضاف"} المستخدم «${data.name}»${password && id ? " وغيّر كلمة مروره" : ""}`,
+  });
   revalidatePath("/settings");
   return { ok: true };
 }
@@ -229,7 +284,8 @@ export async function deleteUser(id: string): Promise<ActionResult> {
   const admin = await requireAdmin();
   if (id === admin.id) return fail("لا يمكنك حذف حسابك.");
   const db = await getDb();
-  await db.delete(users).where(eq(users.id, id));
+  const [row] = await db.delete(users).where(eq(users.id, id)).returning({ name: users.name });
+  if (row) await audit(actorOf(admin), { action: "delete", entity: "user", entityId: id, summary: `حذف المستخدم «${row.name}»` });
   revalidatePath("/settings");
   return { ok: true };
 }
@@ -249,13 +305,14 @@ export async function changePassword(formData: FormData): Promise<ActionResult> 
     .update(users)
     .set({ passwordHash: await hashPassword(parsed.data.next) })
     .where(eq(users.id, user.id));
+  await audit(actorOf(user), { action: "update", entity: "user", entityId: user.id, summary: "غيّر كلمة مروره" });
   return { ok: true, message: "تم تغيير كلمة المرور." };
 }
 
 // ───────────────────────── الفئات والخدمات ─────────────────────────
 
 export async function saveCategory(id: string | null, formData: FormData): Promise<ActionResult> {
-  await requireUser();
+  const user = await requireUser();
   const parsed = z.object({ name: zRequiredText("اسم الفئة", 60) }).safeParse(formObject(formData));
   if (!parsed.success) return invalid(parsed.error);
   const db = await getDb();
@@ -270,14 +327,16 @@ export async function saveCategory(id: string | null, formData: FormData): Promi
     const [{ n }] = await db.select({ n: count() }).from(expenseCategories);
     await db.insert(expenseCategories).values({ ...parsed.data, sort: n });
   }
+  await audit(actorOf(user), { action: id ? "update" : "create", entity: "category", entityId: id, summary: `${id ? "عدّل" : "أضاف"} فئة المصروف «${parsed.data.name}»` });
   revalidatePath("/", "layout");
   return { ok: true };
 }
 
 export async function deleteCategory(id: string): Promise<ActionResult> {
-  await requireAdmin();
+  const admin = await requireAdmin();
   const db = await getDb();
-  await db.delete(expenseCategories).where(eq(expenseCategories.id, id));
+  const [row] = await db.delete(expenseCategories).where(eq(expenseCategories.id, id)).returning({ name: expenseCategories.name });
+  if (row) await audit(actorOf(admin), { action: "delete", entity: "category", entityId: id, summary: `حذف فئة المصروف «${row.name}»` });
   revalidatePath("/", "layout");
   return { ok: true };
 }
@@ -292,7 +351,7 @@ const serviceSchema = z.object({
 });
 
 export async function saveService(id: string | null, formData: FormData): Promise<ActionResult> {
-  await requireUser();
+  const user = await requireUser();
   const parsed = serviceSchema.safeParse(formObject(formData));
   if (!parsed.success) return invalid(parsed.error);
   const db = await getDb();
@@ -301,37 +360,52 @@ export async function saveService(id: string | null, formData: FormData): Promis
     const [{ n }] = await db.select({ n: count() }).from(services);
     await db.insert(services).values({ ...parsed.data, sort: n });
   }
+  await audit(actorOf(user), { action: id ? "update" : "create", entity: "service", entityId: id, summary: `${id ? "عدّل" : "أضاف"} الخدمة «${parsed.data.name}»` });
   revalidatePath("/", "layout");
   return { ok: true };
 }
 
 export async function deleteService(id: string): Promise<ActionResult> {
-  await requireAdmin();
+  const admin = await requireAdmin();
   const db = await getDb();
-  await db.delete(services).where(eq(services.id, id));
+  const [row] = await db.delete(services).where(eq(services.id, id)).returning({ name: services.name });
+  if (row) await audit(actorOf(admin), { action: "delete", entity: "service", entityId: id, summary: `حذف الخدمة «${row.name}»` });
   revalidatePath("/", "layout");
   return { ok: true };
 }
 
 // ───────────────────────── تصفير البيانات ─────────────────────────
 
-/** يحذف كل الحركات (مصروفات، إيرادات، مشاريع، عروض، عملاء) ويبقي الإعدادات والشركاء والمستخدمين. */
+/** يحذف كل الحركات والسجلات (ومنها البيانات التجريبية) ويبقي الإعدادات والشركاء والمستخدمين والكتالوج. */
 export async function resetOperationalData(formData: FormData): Promise<ActionResult> {
-  await requireAdmin();
+  const admin = await requireAdmin();
   if (String(formData.get("confirm") ?? "").trim() !== "تصفير") {
     return { ok: false, message: "اكتب كلمة «تصفير» للتأكيد.", fieldErrors: { confirm: "اكتب: تصفير" } };
   }
   const db = await getDb();
   await db.transaction(async (tx) => {
+    // الإشعارات الدائنة أولاً: تمنع حذف الفاتورة التي تلغيها ما دامت قائمة.
+    await tx.delete(invoices).where(isNotNull(invoices.refInvoiceId));
+    await tx.delete(invoices);
+    await tx.delete(approvals);
+    await tx.delete(tickets);
+    await tx.delete(clientActivities);
     await tx.delete(timeLogs);
     await tx.delete(transfers);
     await tx.delete(expenses);
     await tx.delete(payments);
+    await tx.delete(subscriptions);
+    await tx.delete(installments);
     await tx.delete(projects);
     await tx.delete(quotes);
     await tx.delete(clients);
     await tx.delete(operatingCosts);
+    await tx.delete(weeklyReviews);
+    await tx.delete(contributions);
+    // نسخ التراجع تشير إلى سجلات حُذفت للتو، فالسجل يبدأ من جديد بحدث التصفير نفسه.
+    await tx.delete(activityLog);
   });
+  await audit(actorOf(admin), { action: "delete", entity: "system", summary: "صفّر البيانات التشغيلية" });
   revalidatePath("/", "layout");
-  return { ok: true, message: "حُذفت كل الحركات. الإعدادات والشركاء والمستخدمون كما هم." };
+  return { ok: true, message: "حُذفت كل الحركات والسجلات. الإعدادات والشركاء والمستخدمون والكتالوج كما هي." };
 }

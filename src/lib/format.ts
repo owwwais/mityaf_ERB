@@ -26,6 +26,12 @@ export function money(n: number, opts: { digits?: 0 | 2; sign?: boolean } = {}):
   return `${isolate(signed)} ${CURRENCY}`;
 }
 
+const nfFixed = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/** 1,000.00 ر.س — بخانتين عشريتين دائماً، كما تُكتب المبالغ في الفواتير والسندات. */
+export function moneyFixed(n: number): string {
+  return `${isolate(nfFixed.format(Number.isFinite(n) ? n : 0))} ${CURRENCY}`;
+}
+
 /** رقم مختصر للمحاور: 12.5k */
 export function compact(n: number): string {
   const abs = Math.abs(n);
@@ -34,12 +40,29 @@ export function compact(n: number): string {
   return isolate(nf0.format(n));
 }
 
+/** 45٪ — العلامة العربية بعد الرقم في ترتيب القراءة، كما تُكتب في بقية نصوص الواجهة. */
 export function pct(n: number, digits: 0 | 1 = 0): string {
-  return isolate(`${(digits ? nf1 : nf0).format(Number.isFinite(n) ? n : 0)}%`);
+  return `${isolate((digits ? nf1 : nf0).format(Number.isFinite(n) ? n : 0))}٪`;
 }
 
 export function hours(n: number): string {
   return `${num(n, 1)} س`;
+}
+
+/** عدد الأيام بصيغته العربية الصحيحة: يوم واحد، يومين، 5 أيام، 12 يوماً. */
+export function days(n: number): string {
+  const d = Math.max(Math.round(n), 0);
+  if (d === 1) return "يوم واحد";
+  if (d === 2) return "يومين";
+  return `${num(d, 0)} ${d >= 3 && d <= 10 ? "أيام" : "يوماً"}`;
+}
+
+/** عدد دورات الفوترة: دورة واحدة، دورتين، 3 دورات، 12 دورة. */
+export function cycles(n: number): string {
+  const c = Math.max(Math.round(n), 0);
+  if (c === 1) return "دورة واحدة";
+  if (c === 2) return "دورتين";
+  return `${num(c, 0)} ${c >= 3 && c <= 10 ? "دورات" : "دورة"}`;
 }
 
 /** عدد الأسابيع بصيغته العربية الصحيحة: أسبوع، أسبوعان، 3 أسابيع، 11 أسبوعاً. */
@@ -69,6 +92,16 @@ export function date(iso: string | null | undefined): string {
 export function dateShort(iso: string | null | undefined): string {
   return iso ? dateShortFmt.format(toDate(iso)) : "—";
 }
+const hijriFmt = new Intl.DateTimeFormat("ar-SA-u-ca-islamic-umalqura-nu-latn", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+/** 5 رجب 1448 هـ — بتقويم أم القرى المعتمد في المملكة. */
+export function hijri(iso: string | null | undefined): string {
+  return iso ? hijriFmt.format(toDate(iso)) : "—";
+}
+const longFmt = new Intl.DateTimeFormat("ar-SA-u-ca-gregory-nu-latn", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+/** الاثنين، 14 ديسمبر 2026 */
+export function dateLong(iso: string | null | undefined): string {
+  return iso ? longFmt.format(toDate(iso)) : "—";
+}
 /** "2026-11" → نوفمبر 2026 */
 export function monthLabel(month: string): string {
   return monthFmt.format(toDate(`${month}-01`));
@@ -84,6 +117,22 @@ const riyadh = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Riyadh", year:
 /** تاريخ اليوم YYYY-MM-DD بتوقيت الرياض. */
 export function todayISO(): string {
   return riyadh.format(new Date());
+}
+/** يوم لحظةٍ ما (YYYY-MM-DD) بتوقيت الرياض. */
+export function riyadhDay(at: Date): string {
+  return riyadh.format(at);
+}
+const timeFmt = new Intl.DateTimeFormat("ar-SA-u-ca-gregory-nu-latn", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Riyadh" });
+/** 3:45 م بتوقيت الرياض */
+export function clock(at: Date): string {
+  return timeFmt.format(at);
+}
+/** اليوم / أمس / 12 ديسمبر 2026 */
+export function dayLabel(iso: string): string {
+  const today = todayISO();
+  if (iso === today) return "اليوم";
+  if (iso === addDays(today, -1)) return "أمس";
+  return date(iso);
 }
 export function currentMonth(): string {
   return todayISO().slice(0, 7);
@@ -117,3 +166,17 @@ export function weekStart(iso: string): string {
   const d = toDate(iso);
   return addDays(iso, -d.getUTCDay());
 }
+
+/**
+ * عدد مع معدوده بصيغته العربية الصحيحة: بند واحد، بندان، 3–10 بنود، 11–99 بنداً، 100 بند.
+ * forms: [مفرد، مثنى، جمع، تمييز مفرد منصوب].
+ */
+export function countOf(n: number, forms: readonly [one: string, two: string, few: string, many: string]): string {
+  const [one, two, few, many] = forms;
+  if (n === 1) return `${one} واحد`;
+  if (n === 2) return two;
+  const r = n % 100;
+  const word = r >= 3 && r <= 10 ? few : r >= 11 ? many : n === 0 ? few : one;
+  return `${isolate(String(n))} ${word}`;
+}
+export const ITEMS = ["بند", "بندان", "بنود", "بنداً"] as const;

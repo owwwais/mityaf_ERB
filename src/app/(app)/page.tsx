@@ -1,14 +1,15 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowDownLeft, ArrowUpRight, Calculator, ChevronLeft, FolderKanban, Plus, Receipt, Repeat } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, Calculator, Check, ChevronLeft, Flag, FolderKanban, Plus, Receipt, Repeat } from "lucide-react";
 import { BarList, Meter, PairedBars, type MeterStatus } from "@/components/charts";
 import { Modal } from "@/components/modal";
 import { Alert, Badge, Card, EmptyState, PageHeader, Stat } from "@/components/ui";
-import { dateShort, hours, money, monthLabel, monthShort, pct } from "@/lib/format";
+import { dateLong, dateShort, hijri, hours, money, monthLabel, monthShort, num, pct, todayISO } from "@/lib/format";
 import { requireUser } from "@/lib/auth";
 import { getDashboard, WEEKLY_TARGETS } from "@/modules/dashboard/queries";
 import { ExpenseForm } from "@/modules/finance/components/forms";
 import { getFormLookups } from "@/modules/finance/lookups";
+import { InboxRow } from "@/modules/governance/components/approval";
 import { projectStatusMeta } from "@/modules/projects/constants";
 
 export const metadata: Metadata = { title: "لوحة القيادة" };
@@ -45,7 +46,7 @@ export default async function DashboardPage() {
     <>
       <PageHeader
         title={`أهلاً ${user.name.split(" ")[0]}`}
-        description={`${monthLabel(d.month)} — أين وصلت الشركة هذا الشهر، وما الذي يحتاج قراراً.`}
+        description={`${dateLong(todayISO())} · ${hijri(todayISO())} — أين وصلت الشركة هذا الشهر، وما الذي يحتاج قراراً.`}
         actions={
           <>
             <Link href="/pricing/new" className="btn btn-secondary">
@@ -63,11 +64,11 @@ export default async function DashboardPage() {
           <ol className="grid gap-3 sm:grid-cols-3">
             {[
               { href: "/expenses/recurring", icon: Repeat, title: "١. التكاليف المتكررة", text: "استضافة، نطاقات، أدوات. منها تُحسب تكلفة الساعة." },
-              { href: "/settings", icon: FolderKanban, title: "٢. ساعاتكما وسعر وقتكما", text: "الطاقة الأسبوعية والسعر الحقيقي لساعة كل شريك." },
+              { href: "/settings?tab=team", icon: FolderKanban, title: "٢. ساعاتكما وسعر وقتكما", text: "الطاقة الأسبوعية والسعر الحقيقي لساعة كل شريك." },
               { href: "/pricing/new", icon: Calculator, title: "٣. أول عرض سعر", text: "أدخل بنود العمل ودَع النظام يقترح السعر." },
             ].map((s) => (
               <li key={s.href}>
-                <Link href={s.href} className="flex h-full gap-3 rounded-lg border border-line p-3.5 transition-colors hover:border-primary hover:bg-primary-soft">
+                <Link href={s.href} className="flex h-full gap-3 rounded-sm border border-line p-3.5 transition-colors hover:border-accent hover:bg-primary-soft">
                   <s.icon size={19} className="mt-0.5 shrink-0 text-primary-ink" aria-hidden />
                   <span>
                     <span className="block text-sm font-semibold">{s.title}</span>
@@ -81,7 +82,7 @@ export default async function DashboardPage() {
       )}
 
       <div className="mb-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat label="إيراد الشهر" value={money(current.revenue, { digits: 0 })}>
+        <Stat label="إيراد الشهر" value={money(current.revenue, { digits: 0 })} hint={d.mrr > 0 ? `متكرر من الاشتراكات ${money(d.mrr, { digits: 0 })} شهرياً` : undefined}>
           <Meter value={current.revenue} max={target} status={revenueStatus} caption={target > 0 ? `${pct(reached)} من هدف ${money(target, { digits: 0 })}` : "لا هدف محدد"} />
         </Stat>
         <Stat label="المصروف التشغيلي" value={money(current.overhead, { digits: 0 })}>
@@ -105,6 +106,33 @@ export default async function DashboardPage() {
           hint={`مستحقات لم تُحصَّل ${money(d.outstanding, { digits: 0 })}`}
         />
       </div>
+
+      {(d.approvals.forMe.length > 0 || d.approvals.mine.length > 0) && (
+        <div className="mb-5 grid items-start gap-5 lg:grid-cols-2">
+          {d.approvals.forMe.length > 0 && (
+            <Card
+              className={d.approvals.mine.length ? undefined : "lg:col-span-2"}
+              title={`بانتظار موافقتك (${d.approvals.forMe.length})`}
+              description={d.approvals.solo ? "لا يوجد حساب آخر في النظام، فتُعتمد الطلبات ذاتياً وتُسجَّل كذلك." : "طلبها شريكك، ولا تمضي حتى تقرر."}
+            >
+              <ul className="divide-y divide-line">
+                {d.approvals.forMe.map((item) => (
+                  <InboxRow key={item.id} item={item} decide />
+                ))}
+              </ul>
+            </Card>
+          )}
+          {d.approvals.mine.length > 0 && (
+            <Card className={d.approvals.forMe.length ? undefined : "lg:col-span-2"} title={`طلباتك عند شريكك (${d.approvals.mine.length})`}>
+              <ul className="divide-y divide-line">
+                {d.approvals.mine.map((item) => (
+                  <InboxRow key={item.id} item={item} decide={false} />
+                ))}
+              </ul>
+            </Card>
+          )}
+        </div>
+      )}
 
       {d.alerts.length > 0 && (
         <Card className="mb-5" title="يحتاج انتباهكما" description={`${d.alerts.length} تنبيه مشتق من الأرقام الحالية`}>
@@ -139,6 +167,7 @@ export default async function DashboardPage() {
 
         <Card title="مؤشرات الأسبوع" description="من خطة الـ90 يوماً">
           <div className="divide-y divide-line">
+            <Kpi label="مقابلات العملاء" value={String(kpis.interviews)} target={`${WEEKLY_TARGETS.interviews} أسبوعياً`} ok={kpis.interviews >= WEEKLY_TARGETS.interviews} />
             <Kpi label="عملاء محتملون جدد" value={String(kpis.newLeads)} target={`${WEEKLY_TARGETS.newLeads} أسبوعياً`} ok={kpis.newLeads >= WEEKLY_TARGETS.newLeads} />
             <Kpi label="عروض مُرسلة" value={String(kpis.quotesSent)} target={`${WEEKLY_TARGETS.quotesSent} أسبوعياً`} ok={kpis.quotesSent >= WEEKLY_TARGETS.quotesSent} />
             <Kpi
@@ -225,6 +254,60 @@ export default async function DashboardPage() {
               ))}
             </ul>
           )}
+        </Card>
+
+        <Card
+          className="lg:col-span-2"
+          title={`المرحلة ${d.phase.phase}: ${d.phase.title}`}
+          description={d.phase.goals.length ? `${d.phase.period} · تحقق ${d.phase.goals.filter((g) => g.progress.achieved).length} من ${d.phase.goals.length}` : d.phase.period}
+          actions={<Link href="/plan" className="btn btn-ghost btn-sm">الخطة</Link>}
+        >
+          {d.phase.goals.length === 0 ? (
+            <EmptyState icon={<Flag size={20} />} title="لا أهداف للمرحلة بعد" description="أضيفا أهداف خطة Notion من صفحة الخطة لتظهر هنا بمؤشر تقدّمها." />
+          ) : (
+            <ul className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
+              {d.phase.goals.map((g) => (
+                <li key={g.id}>
+                  <p className="mb-1.5 flex items-center gap-1.5 text-sm font-medium">
+                    {g.progress.achieved && <Check size={15} className="shrink-0 text-success" aria-label="تحقق" />}
+                    <span className="min-w-0 truncate">{g.title}</span>
+                  </p>
+                  {g.metric === "milestone" ? (
+                    <p className="text-xs text-ink-3">{g.done ? "أُنجز" : "لم يُنجز بعد"}</p>
+                  ) : (
+                    <>
+                      <div className="h-1.5 overflow-hidden rounded-full bg-surface-2">
+                        <div
+                          className="h-full rounded-full"
+                          style={{ width: `${g.progress.ratio * 100}%`, background: g.progress.achieved ? "var(--status-good)" : "var(--series-1)" }}
+                        />
+                      </div>
+                      <p className="mt-1 text-xs text-ink-3">
+                        {g.progress.unit === "money" ? money(g.progress.value, { digits: 0 }) : num(g.progress.value)} من{" "}
+                        {g.progress.unit === "money" ? money(g.progress.target, { digits: 0 }) : num(g.progress.target)}
+                      </p>
+                    </>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+
+        <Card title="السيولة المتوقعة" description={`حتى ${dateShort(d.cash.endDate)}، من المجدول فقط`} actions={<Link href="/cash" className="btn btn-ghost btn-sm">التفاصيل</Link>}>
+          <p className={`text-2xl font-bold ${d.cash.end < 0 ? "text-danger" : ""}`}>{money(d.cash.end, { digits: 0 })}</p>
+          <div className="mt-3 space-y-1.5 text-[13px] text-ink-2">
+            <p className="flex justify-between gap-3">
+              <span>أدنى رصيد</span>
+              <span className={`font-medium ${d.cash.lowest < 0 ? "text-danger" : "text-ink"}`}>
+                {money(d.cash.lowest, { digits: 0 })} <span className="font-normal text-ink-3">· {dateShort(d.cash.lowestWeek)}</span>
+              </span>
+            </p>
+            <p className="flex justify-between gap-3">
+              <span>مع المتأخرات والعروض</span>
+              <span className="font-medium text-ink">{money(d.cash.endWithUpside, { digits: 0 })}</span>
+            </p>
+          </div>
         </Card>
       </div>
     </>

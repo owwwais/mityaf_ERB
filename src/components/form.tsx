@@ -3,6 +3,7 @@
 import {
   createContext,
   useContext,
+  useEffect,
   useRef,
   useState,
   useTransition,
@@ -14,6 +15,9 @@ import {
 } from "react";
 import { LoaderCircle, Trash2 } from "lucide-react";
 import type { ActionResult } from "@/lib/validation";
+import { dateLong, hijri } from "@/lib/format";
+import { undoDelete } from "@/modules/core/activity-actions";
+import { useConfirm, useToast } from "./feedback";
 import { useCloseModal } from "./modal";
 import { cx } from "./ui";
 
@@ -32,6 +36,7 @@ export function ActionForm({
   className,
   onSuccess,
   keepOpen,
+  keepValues,
   secondary,
   successMessage,
 }: {
@@ -42,12 +47,15 @@ export function ActionForm({
   onSuccess?: (result: Extract<ActionResult, { ok: true }>) => void;
   /** لا تغلق النافذة بعد الحفظ (للإدخال المتتابع). */
   keepOpen?: boolean;
+  /** أبقِ ما كُتب بعد الحفظ بدل تفريغ النموذج (للنماذج التي تعدّل سجلاً قائماً في الصفحة). */
+  keepValues?: boolean;
   secondary?: ReactNode;
   successMessage?: string;
 }) {
   const [result, setResult] = useState<ActionResult | null>(null);
   const [pending, startTransition] = useTransition();
   const closeModal = useCloseModal();
+  const toast = useToast();
   const formRef = useRef<HTMLFormElement>(null);
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -58,8 +66,11 @@ export function ActionForm({
       setResult(res);
       if (res.ok) {
         onSuccess?.(res);
-        if (closeModal && !keepOpen) closeModal();
-        else formRef.current?.reset();
+        if (closeModal && !keepOpen) {
+          closeModal();
+          // النافذة أُغلقت، فالتأكيد يظهر إشعاراً عابراً.
+          toast(res.message ?? successMessage ?? "تم الحفظ");
+        } else if (!keepValues) formRef.current?.reset();
       }
     });
   }
@@ -70,12 +81,12 @@ export function ActionForm({
       <form ref={formRef} onSubmit={onSubmit} noValidate>
         <div className={className}>{children}</div>
         {result && !result.ok && (
-          <p role="alert" className="mt-4 rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-sm text-danger">
+          <p role="alert" className="mt-4 rounded-sm border border-danger/30 bg-danger-soft px-3 py-2 text-sm text-danger">
             {result.message}
           </p>
         )}
         {result?.ok && (successMessage || result.message) && !closeModal && (
-          <p role="status" className="mt-4 rounded-lg border border-success/25 bg-success-soft px-3 py-2 text-sm text-success">
+          <p role="status" className="mt-4 rounded-sm border border-success/25 bg-success-soft px-3 py-2 text-sm text-success">
             {result.message ?? successMessage}
           </p>
         )}
@@ -126,6 +137,11 @@ function FieldShell({
   );
 }
 
+/** خطأ التحقق لحقل بعينه، للحقول المركّبة خارج هذا الملف. */
+export function useFieldError(name: string): string | undefined {
+  return useContext(FormContext).errors[name];
+}
+
 function useInvalid(name: string) {
   const { errors } = useContext(FormContext);
   return errors[name] ? true : undefined;
@@ -172,11 +188,45 @@ export function NumberField({
   );
 }
 
-export function DateField({ label, name, hint, className, ...rest }: BaseProps & Omit<InputHTMLAttributes<HTMLInputElement>, "name" | "className" | "type">) {
+export function DateField({ label, name, hint, className, onChange, ...rest }: BaseProps & Omit<InputHTMLAttributes<HTMLInputElement>, "name" | "className" | "type">) {
   const invalid = useInvalid(name);
+  // معاينة التاريخ بالعربية مع الهجري: حقل التاريخ يعرض بصيغة المتصفح، وقد تلتبس الأيام بالأشهر.
+  const [value, setValue] = useState(String(rest.value ?? rest.defaultValue ?? ""));
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    // بعد حفظ نموذج يبقى مفتوحاً يُعاد ضبطه، فتعود المعاينة لقيمة الحقل الجديدة.
+    const form = inputRef.current?.form;
+    if (!form) return;
+    const onReset = () => setTimeout(() => setValue(inputRef.current?.value ?? ""), 0);
+    form.addEventListener("reset", onReset);
+    return () => form.removeEventListener("reset", onReset);
+  }, []);
+  const valid = /^\d{4}-\d{2}-\d{2}$/.test(value);
+  const preview = valid ? (
+    <span className="block">
+      {dateLong(value)} · <span className="whitespace-nowrap">{hijri(value)}</span>
+    </span>
+  ) : null;
   return (
-    <FieldShell label={label} name={name} hint={hint} className={className}>
-      <input id={`f-${name}`} name={name} type="date" className="input" aria-invalid={invalid} {...rest} />
+    <FieldShell
+      label={label}
+      name={name}
+      hint={preview || hint ? <>{preview}{hint && <span className="block">{hint}</span>}</> : undefined}
+      className={className}
+    >
+      <input
+        ref={inputRef}
+        id={`f-${name}`}
+        name={name}
+        type="date"
+        className="input"
+        aria-invalid={invalid}
+        onChange={(e) => {
+          setValue(e.currentTarget.value);
+          onChange?.(e);
+        }}
+        {...rest}
+      />
     </FieldShell>
   );
 }
@@ -219,7 +269,7 @@ export function TextAreaField({ label, name, hint, className, ...rest }: BasePro
 export function CheckboxField({ label, name, hint, defaultChecked }: { label: string; name: string; hint?: ReactNode; defaultChecked?: boolean }) {
   return (
     <label className="flex cursor-pointer items-start gap-2.5">
-      <input type="checkbox" name={name} defaultChecked={defaultChecked} className="mt-1 size-4 accent-[var(--primary)]" />
+      <input type="checkbox" name={name} defaultChecked={defaultChecked} className="mt-1 size-4 accent-[var(--accent)]" />
       <span>
         <span className="text-sm font-medium">{label}</span>
         {hint && <span className="block text-xs leading-relaxed text-ink-3">{hint}</span>}
@@ -228,21 +278,49 @@ export function CheckboxField({ label, name, hint, defaultChecked }: { label: st
   );
 }
 
+/** يعرض نتيجة إجراء: الخطأ إشعاراً أحمر، والحذف القابل للتراجع إشعاراً بزر «تراجع». */
+export function useResultFeedback() {
+  const toast = useToast();
+  return (res: ActionResult) => {
+    if (!res.ok) return toast(res.message, { tone: "error" });
+    if (res.undoId) {
+      const undoId = res.undoId;
+      return toast(res.message ?? "حُذف السجل", {
+        tone: "info",
+        action: {
+          label: "تراجع",
+          run: async () => {
+            const back = await undoDelete(undoId);
+            toast(back.ok ? (back.message ?? "استُعيد") : back.message, { tone: back.ok ? "success" : "error" });
+          },
+        },
+      });
+    }
+    if (res.message) toast(res.message);
+  };
+}
+
 /** زر ينفّذ إجراءً بعد تأكيد (حذف، تغيير حالة…). */
 export function ActionButton({
   action,
   confirm,
+  confirmLabel,
+  danger,
   children,
   className = "btn btn-ghost btn-sm",
   label,
 }: {
   action: () => Promise<ActionResult>;
   confirm?: string;
+  confirmLabel?: string;
+  danger?: boolean;
   children: ReactNode;
   className?: string;
   label?: string;
 }) {
   const [pending, startTransition] = useTransition();
+  const ask = useConfirm();
+  const report = useResultFeedback();
   return (
     <button
       type="button"
@@ -250,11 +328,10 @@ export function ActionButton({
       disabled={pending}
       aria-label={label}
       title={label}
-      onClick={() => {
-        if (confirm && !window.confirm(confirm)) return;
+      onClick={async () => {
+        if (confirm && !(await ask({ title: confirm, confirmLabel, danger }))) return;
         startTransition(async () => {
-          const res = await action();
-          if (!res.ok) window.alert(res.message);
+          report(await action());
         });
       }}
     >
@@ -263,9 +340,20 @@ export function ActionButton({
   );
 }
 
-export function DeleteButton({ action, confirm = "حذف هذا السجل نهائياً؟" }: { action: () => Promise<ActionResult>; confirm?: string }) {
+/**
+ * زر الحذف. السجلات المالية اليومية (مصروف، دفعة، تحويل، ساعات) تُحذف مباشرة مع إشعار «تراجع» بدل سؤال تأكيد؛
+ * وما لا يُستعاد يسأل أولاً.
+ */
+export function DeleteButton({ action, confirm = "حذف هذا السجل نهائياً؟", undoable }: { action: () => Promise<ActionResult>; confirm?: string; undoable?: boolean }) {
   return (
-    <ActionButton action={action} confirm={confirm} className="btn btn-ghost btn-icon text-ink-3 hover:text-danger" label="حذف">
+    <ActionButton
+      action={action}
+      confirm={undoable ? undefined : confirm}
+      confirmLabel="حذف"
+      danger
+      className="btn btn-ghost btn-icon text-ink-3 hover:text-danger"
+      label="حذف"
+    >
       <Trash2 size={16} />
     </ActionButton>
   );

@@ -121,8 +121,26 @@ export function assessWorkload(committedHours: number, weeklyBillableHours: numb
 
 // ───────────────────────── تسعير المشروع ─────────────────────────
 
-export type QuoteItem = { title: string; hours: number; partnerId: string | null };
+export type QuoteItem = {
+  title: string;
+  hours: number;
+  partnerId: string | null;
+  /** كيف نعرف أن هذا البند انتهى؟ يظهر للعميل تحت البند. */
+  acceptance?: string;
+};
 export type DirectCost = { title: string; amount: number };
+
+/** قالب خدمة: بنود العرض ونطاقه المعتاد، يُحفظ من عرض جيد ويبدأ منه العرض التالي. */
+export type ServiceTemplate = {
+  items: QuoteItem[];
+  directCosts: DirectCost[];
+  riskPct: number | null;
+  scopeIncluded: string;
+  scopeExcluded: string;
+  /** رقم العرض الذي حُفظ منه. */
+  savedFrom: string;
+  savedAt: string;
+};
 
 export type QuoteInput = {
   /** مقطوع لمرة واحدة، أو باقة شهرية (الساعات والتكاليف تُدخل للشهر الواحد). */
@@ -144,6 +162,8 @@ export type QuoteInput = {
   downPaymentPct: number;
   /** سعر نهائي يدوي يتجاوز المقترح. */
   manualPrice: number | null;
+  /** إظهار سعر كل بند في نسخة العميل (الافتراضي نعم، كما يعد الموقع). */
+  showItemPrices?: boolean;
 };
 
 export type PricingRules = DistributionRules & {
@@ -165,7 +185,7 @@ export type QuoteResult = {
   directCost: number;
   /** أرضية السعر: تحتها خسارة. */
   totalCost: number;
-  /** السعر قبل أي تعديل: التكلفة ÷ (1 − الهامش). */
+  /** سعر عملنا قبل أي تعديل: تكلفة الوقت والتشغيل ÷ (1 − الهامش). التكاليف المباشرة خارجه. */
   basePrice: number;
   urgencyAmount: number;
   loadAmount: number;
@@ -175,7 +195,10 @@ export type QuoteResult = {
   suggestedPrice: number;
   finalPrice: number;
   profit: number;
+  /** هامش عملنا: الربح ÷ (السعر − التكاليف المباشرة التي تمر بلا هامش). */
   marginPct: number;
+  /** تكلفة كل بند (وقته وتشغيله) بترتيب البنود؛ أساس توزيع السعر عليها في نسخة العميل. */
+  itemCosts?: number[];
   effectiveHourlyRate: number;
   /** ما تعطيه قاعدة «فتح العداد + سعر الساعة + قيمة المنتج» الحالية. */
   meterPrice: number;
@@ -204,7 +227,7 @@ export function emptyQuoteInput(defaults: { marginPct: number; riskPct: number; 
     projectType: "joint",
     finderId: null,
     executorId: null,
-    items: [{ title: "", hours: 0, partnerId: null }],
+    items: [{ title: "", hours: 0, partnerId: null, acceptance: "" }],
     directCosts: [],
     riskPct: defaults.riskPct,
     marginPct: defaults.marginPct,
@@ -214,6 +237,7 @@ export function emptyQuoteInput(defaults: { marginPct: number; riskPct: number; 
     productValue: 0,
     downPaymentPct: defaults.downPaymentPct,
     manualPrice: null,
+    showItemPrices: true,
   };
 }
 
@@ -230,33 +254,39 @@ export function computeQuote(
 
   let baseHours = 0;
   let laborCost = 0;
+  const itemCosts: number[] = [];
   for (const item of input.items) {
     const h = Math.max(item.hours || 0, 0);
     baseHours += h;
     const labor = (item.partnerId && partnerCost.get(item.partnerId)?.laborPerHour) || model.blendedLaborPerHour;
     laborCost += h * risk * labor;
+    itemCosts.push(round2(h * risk * (labor + model.overheadPerHour)));
   }
   const bufferedHours = baseHours * risk;
   const overheadCost = bufferedHours * model.overheadPerHour;
+  /** تكلفة عملنا: الوقت ونصيبه من التشغيل. عليها وحدها يُحسب الهامش. */
+  const serviceCost = laborCost + overheadCost;
+  /** ما يُدفع لطرف ثالث: يمر إلى السعر كما هو دون هامش ولا خصم ولا علاوة. */
   const directCost = input.directCosts.reduce((s, c) => s + Math.max(c.amount || 0, 0), 0);
-  const totalCost = laborCost + overheadCost + directCost;
+  const totalCost = serviceCost + directCost;
   const productValue = Math.max(input.productValue || 0, 0);
 
   const adjust = (1 + Math.max(input.urgencyPct, 0) / 100) * (1 + Math.max(input.loadPct, 0) / 100);
-  const tier = (marginPct: number) => roundPrice(priceForMargin(totalCost, marginPct) * adjust + productValue);
+  const tier = (marginPct: number) => roundPrice(priceForMargin(serviceCost, marginPct) * adjust + productValue + directCost);
 
-  const basePrice = priceForMargin(totalCost, input.marginPct);
+  const basePrice = priceForMargin(serviceCost, input.marginPct);
   const urgencyAmount = (basePrice * Math.max(input.urgencyPct, 0)) / 100;
   const loadAmount = ((basePrice + urgencyAmount) * Math.max(input.loadPct, 0)) / 100;
   const beforeDiscount = basePrice + urgencyAmount + loadAmount + productValue;
   const discountAmount = (beforeDiscount * Math.min(Math.max(input.discountPct, 0), 100)) / 100;
   const hasWork = baseHours > 0 || directCost > 0 || productValue > 0;
-  const suggestedPrice = hasWork ? roundPrice(beforeDiscount - discountAmount) : 0;
+  const suggestedPrice = hasWork ? roundPrice(beforeDiscount - discountAmount + directCost) : 0;
 
   const finalPrice = input.manualPrice != null && input.manualPrice >= 0 ? input.manualPrice : suggestedPrice;
   const profit = finalPrice - totalCost;
-  const marginPct = finalPrice > 0 ? (profit / finalPrice) * 100 : 0;
-  const meterPrice = baseHours > 0 ? rules.meterOpeningFee + rules.meterHourlyRate * baseHours + productValue : 0;
+  const workRevenue = finalPrice - directCost;
+  const marginPct = workRevenue > 0 ? (profit / workRevenue) * 100 : hasWork ? -100 : 0;
+  const meterPrice = baseHours > 0 ? rules.meterOpeningFee + rules.meterHourlyRate * baseHours + productValue + directCost : 0;
 
   const distribution = distribute(
     finalPrice - directCost,
@@ -290,7 +320,7 @@ export function computeQuote(
     warnings.push({
       code: "LOW_MARGIN",
       level: "warning",
-      message: `الهامش ${marginPct.toFixed(0)}٪ أقل من الحد الأدنى المتفق عليه (${rules.minMarginPct}٪). التسعير تحت الحد يتطلب موافقة الطرفين.`,
+      message: `هامش عملنا ${marginPct.toFixed(0)}٪ أقل من الحد الأدنى المتفق عليه (${rules.minMarginPct}٪). التسعير تحت الحد يتطلب موافقة الطرفين.`,
     });
   }
   if (baseHours > 0 && meterPrice < totalCost) {
@@ -338,6 +368,7 @@ export function computeQuote(
     finalPrice: round2(finalPrice),
     profit: round2(profit),
     marginPct: round2(marginPct),
+    itemCosts,
     effectiveHourlyRate: round2(safeDiv(finalPrice - directCost - productValue, baseHours)),
     meterPrice: round2(meterPrice),
     ladder: {
@@ -355,4 +386,80 @@ export function computeQuote(
     capacitySharePct: capacitySharePct == null ? null : round2(capacitySharePct),
     warnings,
   };
+}
+
+// ───────────────────────── نسخة العميل ─────────────────────────
+
+export type ClientLine = {
+  kind: "item" | "product" | "cost" | "discount";
+  title: string;
+  amount: number;
+  acceptance?: string;
+};
+
+/** يوزّع مبلغاً (بالهللات) على أوزان بطريقة الباقي الأكبر، فيبقى المجموع دقيقاً. */
+function allocate(totalCents: number, weights: number[]): number[] {
+  const sum = weights.reduce((s, w) => s + w, 0);
+  if (sum <= 0) return weights.map(() => 0);
+  const raw = weights.map((w) => (totalCents * w) / sum);
+  const floors = raw.map((x) => Math.floor(x));
+  let left = totalCents - floors.reduce((s, x) => s + x, 0);
+  const order = raw.map((x, i) => ({ i, r: x - Math.floor(x) })).sort((a, b) => b.r - a.r);
+  for (let k = 0; left > 0 && k < order.length; k++, left--) floors[order[k].i] += 1;
+  return floors;
+}
+
+/**
+ * ما يراه العميل: كل بند بسعره، ثم الأساس الجاهز، ثم التكاليف الخارجية بالتكلفة، ثم الخصم.
+ * المجموع يساوي السعر النهائي بالضبط، أياً كان السعر (مقترحاً أو يدوياً).
+ */
+export function clientBreakdown(input: QuoteInput, result: QuoteResult, productTitle: string): ClientLine[] {
+  const cents = (n: number) => Math.round(n * 100);
+  // تكلفة البنود محفوظة منذ هذا الإصدار؛ العروض الأقدم تُقسم بالساعات.
+  const items = input.items
+    .map((item, i) => ({ item, weight: result.itemCosts ? (result.itemCosts[i] ?? 0) : Math.max(item.hours || 0, 0) }))
+    .filter(({ item, weight }) => item.title.trim() || weight > 0);
+  const weights = items.map((x) => x.weight);
+
+  const costs = input.directCosts.filter((c) => c.amount > 0);
+  const costCents = costs.reduce((s, c) => s + cents(c.amount), 0);
+  const productCents = cents(result.productValue);
+  const workCents = cents(result.basePrice + result.urgencyAmount + result.loadAmount);
+  const finalCents = cents(result.finalPrice);
+
+  // متى كان السعر وبقية الأسطر بالريال الصحيح، تُعرض البنود بالريال الصحيح أيضاً.
+  const unit = finalCents % 100 === 0 && costCents % 100 === 0 && productCents % 100 === 0 ? 100 : 1;
+  // الخصم المعلن يظهر كما هو؛ فرق التقريب أو السعر اليدوي الأعلى يذهب إلى البنود، والأدنى يظهر خصماً.
+  let discountCents = input.manualPrice == null ? -cents(result.discountAmount) : 0;
+  let workTotal = finalCents - (productCents + costCents + discountCents);
+  if (workTotal < workCents) {
+    workTotal = workCents;
+    discountCents = finalCents - (productCents + costCents + workTotal);
+  }
+  if (unit === 100) {
+    workTotal = Math.round(workTotal / 100) * 100;
+    discountCents = finalCents - (productCents + costCents + workTotal);
+    if (discountCents > 0) {
+      workTotal += discountCents;
+      discountCents = 0;
+    }
+  }
+
+  const lines: ClientLine[] = [];
+  if (weights.some((w) => w > 0)) {
+    const parts = allocate(Math.round(workTotal / unit), weights).map((x) => x * unit);
+    items.forEach(({ item }, i) =>
+      lines.push({ kind: "item", title: item.title.trim() || "بند", amount: parts[i] / 100, acceptance: item.acceptance?.trim() || undefined }),
+    );
+  } else if (workTotal > 0) {
+    lines.push({ kind: "item", title: items[0]?.item.title.trim() || "أعمال التنفيذ", amount: workTotal / 100 });
+  }
+  if (productCents > 0) lines.push({ kind: "product", title: productTitle, amount: productCents / 100 });
+  for (const c of costs) lines.push({ kind: "cost", title: c.title.trim() || "تكلفة خارجية", amount: cents(c.amount) / 100 });
+  if (discountCents < 0) lines.push({ kind: "discount", title: "خصم", amount: discountCents / 100 });
+
+  // أي فرق متبقٍّ بالهللات (حين لا توجد بنود عمل) يُضاف إلى أول سطر.
+  const drift = finalCents - lines.reduce((s, l) => s + cents(l.amount), 0);
+  if (drift !== 0 && lines.length) lines[0].amount = (cents(lines[0].amount) + drift) / 100;
+  return lines;
 }

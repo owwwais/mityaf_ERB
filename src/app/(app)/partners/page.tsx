@@ -3,12 +3,14 @@ import Link from "next/link";
 import { ArrowLeft, ArrowLeftRight, Landmark, Plus } from "lucide-react";
 import { DeleteButton } from "@/components/form";
 import { Modal } from "@/components/modal";
-import { Alert, Badge, Card, EmptyState, PageHeader, Row, cx } from "@/components/ui";
-import { date, money, pct, todayISO } from "@/lib/format";
+import { Alert, Badge, Card, EmptyState, PageHeader, Row, Tabs, cx } from "@/components/ui";
+import { date, dateShort, money, num, pct, todayISO } from "@/lib/format";
+import { currentPartnerLoads } from "@/modules/governance/queries";
+import { LOAD_RULES, LOAD_STATES, type PartnerLoad } from "@/modules/governance/workload";
 import { partnerOptions } from "@/modules/core/queries";
 import { deleteTransfer } from "@/modules/finance/actions";
 import { TransferForm } from "@/modules/finance/components/forms";
-import { TREASURY_LABEL } from "@/modules/finance/constants";
+import { PARTNER_TABS, TREASURY_LABEL } from "@/modules/finance/constants";
 import { getSettlement, listTransfers } from "@/modules/finance/queries";
 import { TREASURY, type PartyPosition } from "@/modules/finance/settlement";
 
@@ -50,7 +52,7 @@ function PositionCard({ position, title, subtitle, icon }: { position: PartyPosi
 }
 
 export default async function PartnersPage() {
-  const [{ settlement, projects, partners, settings }, transfers] = await Promise.all([getSettlement(), listTransfers()]);
+  const [{ settlement, projects, partners, settings }, transfers, loads] = await Promise.all([getSettlement(), listTransfers(), currentPartnerLoads()]);
   const today = todayISO();
   const options = partnerOptions(partners);
   const partnerById = new Map(partners.map((p) => [p.id, p]));
@@ -63,13 +65,15 @@ export default async function PartnersPage() {
     <>
       <PageHeader
         title="الشركاء والخزينة"
-        description="من يحمل المال الآن، ولمن يعود. تُحسب من كل دفعة ومصروف وتحويل مسجَّل."
+        description="من يحمل المال الآن ولمن يعود، وما أدخله كل مؤسس في الشركة."
         actions={
           <Modal trigger={<><Plus size={17} /> تحويل تسوية</>} title="تسجيل تحويل" description="تحويل فعلي بين شريك والخزينة، أو بين شريكين.">
             <TransferForm partners={options} today={today} />
           </Modal>
         }
       />
+
+      <Tabs items={PARTNER_TABS} current="/partners" />
 
       <div className="mb-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <PositionCard
@@ -98,7 +102,7 @@ export default async function PartnersPage() {
           ) : (
             <ul className="space-y-2.5">
               {settlement.suggestions.map((s, i) => (
-                <li key={i} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line px-3.5 py-2.5">
+                <li key={i} className="flex flex-wrap items-center justify-between gap-3 rounded-sm border border-line px-3.5 py-2.5">
                   <span className="min-w-0">
                     <span className="flex flex-wrap items-center gap-2 text-sm">
                       <strong>{s.fromName}</strong>
@@ -136,6 +140,8 @@ export default async function PartnersPage() {
           )}
         </Card>
       </div>
+
+      <LoadCard loads={loads} />
 
       <Card className="mt-5" flush title="توزيع صافي كل مشروع" description="المحصَّل ناقص التكاليف المباشرة، ثم الخزينة، ثم الشركاء">
         {projectRows.length === 0 ? (
@@ -208,7 +214,7 @@ export default async function PartnersPage() {
                     <td className="text-ink-2">{t.notes || "—"}</td>
                     <td className="cell-num font-semibold">{money(t.amount)}</td>
                     <td className="cell-actions">
-                      <DeleteButton action={deleteTransfer.bind(null, t.id)} confirm="حذف هذا التحويل من السجل؟" />
+                      <DeleteButton action={deleteTransfer.bind(null, t.id)} undoable />
                     </td>
                   </tr>
                 ))}
@@ -218,5 +224,64 @@ export default async function PartnersPage() {
         )}
       </Card>
     </>
+  );
+}
+
+/** عبء كل شريك: أعمدة آخر أربعة أسابيع مكتملة مقابل ساعاته المعلنة. */
+function LoadCard({ loads }: { loads: PartnerLoad[] }) {
+  if (loads.length === 0) return null;
+  return (
+    <Card
+      className="mt-5 scroll-mt-24"
+      title={<span id="load">عبء العمل</span>}
+      description={`متوسط الساعات المسجلة في آخر ${LOAD_RULES.weeks} أسابيع مكتملة مقابل الساعات المعلنة. فوق ${pct(LOAD_RULES.over * 100)} استنزاف، وتحت ${pct(LOAD_RULES.under * 100)} سعة متاحة.`}
+    >
+      <ul className="grid gap-5 sm:grid-cols-2">
+        {loads.map((l) => {
+          const meta = LOAD_STATES[l.state];
+          const top = Math.max(l.declared * LOAD_RULES.over * 1.15, ...l.weeks.map((w) => w.hours), 1);
+          const limit = l.declared * LOAD_RULES.over;
+          return (
+            <li key={l.partnerId} className="rounded-sm border border-line p-4">
+              <div className="mb-3 flex items-start justify-between gap-2">
+                <div>
+                  <p className="font-semibold text-ink-strong">{l.name}</p>
+                  <p className="text-[13px] text-ink-2">
+                    {l.state === "idle" ? "لم تُسجل ساعات في النافذة" : `${num(l.avg)} س أسبوعياً من ${num(l.declared)} معلنة (${pct(l.ratio * 100)})`}
+                  </p>
+                </div>
+                <Badge tone={meta.tone}>{meta.label}</Badge>
+              </div>
+              <div className="relative flex h-24 items-end gap-2 border-b border-line" role="img" aria-label={l.weeks.map((w) => `أسبوع ${dateShort(w.start)}: ${num(w.hours)} ساعة`).join("، ")}>
+                {/* خط الساعات المعلنة */}
+                <span className="pointer-events-none absolute inset-x-0 border-t border-dashed border-ink-3/60" style={{ bottom: `${(l.declared / top) * 100}%` }} aria-hidden />
+                {l.weeks.map((w) => (
+                  <span key={w.start} className="flex h-full flex-1 flex-col justify-end">
+                    <span
+                      className={cx("w-full rounded-t-[3px]", w.hours > limit ? "bg-warning" : "bg-accent")}
+                      style={{ height: `${Math.max((w.hours / top) * 100, w.hours > 0 ? 3 : 0)}%` }}
+                    />
+                  </span>
+                ))}
+              </div>
+              <div className="mt-1.5 flex gap-2 text-[11px] text-ink-3" aria-hidden>
+                {l.weeks.map((w) => (
+                  <span key={w.start} className="flex-1 text-center">
+                    {num(w.hours)} س
+                    <span className="block">{dateShort(w.start)}</span>
+                  </span>
+                ))}
+              </div>
+              {l.state === "over" && (
+                <p className="mt-3 text-[13px] leading-relaxed text-warning">
+                  {l.overWeeks} من {LOAD_RULES.weeks} أسابيع فوق الحد. وزّعوا البنود أو أجّلوا التزاماً، أو حدّثوا ساعاته المعلنة في الإعدادات إن تغيّرت.
+                </p>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <p className="mt-4 text-xs text-ink-3">الخط المتقطع = الساعات المعلنة، والعمود بلون التحذير أسبوعٌ تجاوز الحد.</p>
+    </Card>
   );
 }
