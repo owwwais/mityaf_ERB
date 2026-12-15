@@ -210,6 +210,29 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         )}
         {tab === "company" && (
           <>
+            <Card title="بيانات الفوترة" description="تُطبع في الفواتير وسندات القبض">
+              <div id="billing" className="scroll-mt-24" />
+              <ActionForm action={saveSettings.bind(null, "billing")} className="grid gap-4 sm:grid-cols-2">
+                <TextField
+                  label="الرقم الضريبي"
+                  name="vatNumber"
+                  dir="ltr"
+                  inputMode="numeric"
+                  defaultValue={settings.vatNumber}
+                  placeholder="3xxxxxxxxxxxxx3"
+                  hint="15 رقماً من شهادة التسجيل. اتركه فارغاً ما دامت الشركة غير مسجّلة."
+                />
+                <TextField label="السجل التجاري أو وثيقة العمل الحر" name="crNumber" dir="ltr" defaultValue={settings.crNumber} />
+                <TextAreaField label="عنوان الشركة" name="companyAddress" defaultValue={settings.companyAddress} rows={2} className="sm:col-span-2" placeholder="المدينة، الحي، الشارع، الرمز البريدي" />
+              </ActionForm>
+              <p className="mt-4 text-[13px] leading-relaxed text-ink-3">
+                {settings.vatEnabled
+                  ? `الضريبة مفعّلة (${pct(settings.vatPct)}): تصدر «فاتورة ضريبية مبسطة» برمز استجابة سريعة، و«فاتورة ضريبية» لمن له رقم ضريبي.`
+                  : "الضريبة غير مفعّلة، فتصدر فواتير بلا ضريبة ولا رمز. فعّلها من تبويب «التسعير» بعد التسجيل الضريبي."}{" "}
+                هذا يغطي المرحلة الأولى من الفوترة الإلكترونية؛ الربط بمنصة «فاتورة» في المرحلة الثانية خارج النظام.
+              </p>
+            </Card>
+
             <Card title="مهل الدعم" description="ساعات حل طلب الدعم حسب أولويته">
               <div id="sla" className="scroll-mt-24" />
               <ActionForm action={saveSettings.bind(null, "support")} className="grid grid-cols-2 gap-4">
@@ -493,9 +516,19 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               </ActionForm>
             </Card>
             {isAdmin && (
+              <Card title="النسخة الاحتياطية" description="كل بيانات الشركة في ملف Excel">
+                <p className="mb-4 text-sm leading-relaxed text-ink-2">
+                  ورقة لكل جدول: الدفعات والمصروفات والفواتير والمشاريع والعملاء وغيرها، تُفتح في Excel أو Google Sheets. لا تحوي كلمات المرور ولا صور الإيصالات. يُسجَّل التنزيل في سجل النشاط.
+                </p>
+                <a href="/settings/backup" className="btn btn-secondary" download>
+                  تنزيل نسخة احتياطية
+                </a>
+              </Card>
+            )}
+            {isAdmin && (
               <Card className="border-danger/30 lg:col-span-2" title="تصفير البيانات" description="لحذف البيانات التجريبية والبدء ببيانات حقيقية">
                 <p className="mb-4 text-sm leading-relaxed text-ink-2">
-                  يحذف نهائياً كل الحركات والسجلات: المصروفات، الإيرادات، الاشتراكات، التحويلات، المشاريع وأقساطها وساعاتها، عروض الأسعار، العملاء وسجل التواصل معهم، طلبات الدعم، التكاليف المتكررة، محاضر الاجتماعات، ومساهمات المؤسسين. تبقى الإعدادات والشركاء
+                  نزّل نسخة احتياطية قبل التصفير. يحذف نهائياً كل الحركات والسجلات: المصروفات، الإيرادات، الفواتير، الاشتراكات، التحويلات، المشاريع وأقساطها وساعاتها، عروض الأسعار، العملاء وسجل التواصل معهم، طلبات الدعم، التكاليف المتكررة، محاضر الاجتماعات، ومساهمات المؤسسين. تبقى الإعدادات والشركاء
                   والمستخدمون والفئات والكتالوج. <strong>لا يمكن التراجع.</strong>
                 </p>
                 <ActionForm action={resetOperationalData} submitLabel="حذف كل الحركات" className="max-w-xs">

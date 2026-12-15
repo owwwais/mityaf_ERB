@@ -26,6 +26,12 @@ export function money(n: number, opts: { digits?: 0 | 2; sign?: boolean } = {}):
   return `${isolate(signed)} ${CURRENCY}`;
 }
 
+const nfFixed = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/** 1,000.00 ر.س — بخانتين عشريتين دائماً، كما تُكتب المبالغ في الفواتير والسندات. */
+export function moneyFixed(n: number): string {
+  return `${isolate(nfFixed.format(Number.isFinite(n) ? n : 0))} ${CURRENCY}`;
+}
+
 /** رقم مختصر للمحاور: 12.5k */
 export function compact(n: number): string {
   const abs = Math.abs(n);

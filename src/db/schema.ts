@@ -10,3 +10,4 @@ export * from "../modules/subscriptions/schema";
 export * from "../modules/support/schema";
 export * from "../modules/governance/schema";
 export * from "../modules/plan/schema";
+export * from "../modules/documents/schema";

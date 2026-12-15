@@ -26,6 +26,9 @@ export const clients = pgTable("clients", {
   painConfirmed: boolean(),
   /** هل يحتاج فاتورة ضريبية؟ فارغ = لم يُسأل. */
   needsTaxInvoice: boolean(),
+  // ── للفاتورة الضريبية: تُطبع في خانة المشتري ──
+  vatNumber: text().notNull().default(""),
+  address: text().notNull().default(""),
   createdAt: createdAt(),
 });
 

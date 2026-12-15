@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { and, count, eq, ne } from "drizzle-orm";
+import { and, count, eq, isNotNull, ne } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
 import {
@@ -13,6 +13,7 @@ import {
   expenseCategories,
   expenses,
   installments,
+  invoices,
   operatingCosts,
   partners,
   payments,
@@ -50,6 +51,7 @@ import {
   zPct,
   zRequiredText,
   zText,
+  zVatNumber,
   type ActionResult,
 } from "@/lib/validation";
 import { ensureDefaults } from "./defaults";
@@ -165,6 +167,11 @@ const settingsSchemas = {
   governance: z.object({
     expenseApprovalThreshold: zNumber("حد موافقة المصروف"),
   }),
+  billing: z.object({
+    vatNumber: zVatNumber,
+    crNumber: zText(30),
+    companyAddress: zText(300),
+  }),
   distribution: z
     .object({
       treasuryPct: zPct("نسبة الخزينة"),
@@ -174,7 +181,7 @@ const settingsSchemas = {
     .refine((v) => v.finderPct + v.executorPct <= 100, { message: "مجموع نسبتي الجالب والمنفّذ يتجاوز 100٪", path: ["executorPct"] }),
 };
 
-const SETTINGS_SECTION_LABEL: Record<string, string> = { company: "الشركة", pricing: "التسعير", distribution: "توزيع الأرباح", currency: "أسعار الصرف", support: "مهل الدعم", governance: "موافقة الطرفين" };
+const SETTINGS_SECTION_LABEL: Record<string, string> = { company: "الشركة", pricing: "التسعير", distribution: "توزيع الأرباح", currency: "أسعار الصرف", support: "مهل الدعم", governance: "موافقة الطرفين", billing: "الفوترة" };
 
 export async function saveSettings(section: keyof typeof settingsSchemas, formData: FormData): Promise<ActionResult> {
   const admin = await requireAdmin();
@@ -377,6 +384,9 @@ export async function resetOperationalData(formData: FormData): Promise<ActionRe
   }
   const db = await getDb();
   await db.transaction(async (tx) => {
+    // الإشعارات الدائنة أولاً: تمنع حذف الفاتورة التي تلغيها ما دامت قائمة.
+    await tx.delete(invoices).where(isNotNull(invoices.refInvoiceId));
+    await tx.delete(invoices);
     await tx.delete(approvals);
     await tx.delete(tickets);
     await tx.delete(clientActivities);

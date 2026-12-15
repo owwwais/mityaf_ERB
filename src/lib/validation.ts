@@ -73,6 +73,11 @@ export const zChoice = <const T extends readonly [string, ...string[]]>(values: 
 
 /** نعم / لا / لم يُسأل من قائمة اختيار: true / false / null. */
 export const zYesNo = z.preprocess((v) => (v === "yes" || v === true ? true : v === "no" || v === false ? false : null), z.boolean().nullable());
+/** رقم ضريبي سعودي اختياري: 15 رقماً يبدأ وينتهي بـ 3. تُقبل الأرقام العربية والمسافات. */
+export const zVatNumber = z.preprocess(
+  (v) => (typeof v === "string" ? toLatinDigits(v).replace(/[\s-]/g, "") : ""),
+  z.string().refine((v) => v === "" || /^3\d{13}3$/.test(v), "الرقم الضريبي: 15 رقماً يبدأ بـ 3 وينتهي بـ 3"),
+);
 export const zCheckbox = z.preprocess((v) => v === "on" || v === "true" || v === true, z.boolean());
 
 // ── نتيجة الإجراءات ──

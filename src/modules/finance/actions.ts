@@ -26,6 +26,7 @@ import { AiError, aiEnabled } from "../ai/client";
 import { extractReceipt } from "../ai/receipt";
 import { actorOf, audit, sar } from "../core/audit";
 import { getSettings } from "../core/queries";
+import { invoicedPaymentBlock } from "../documents/guard";
 import { syncExpenseApproval } from "../governance/gate";
 import { CONTRIBUTION_KIND_KEYS, CURRENCY_KEYS, CYCLE_KEYS, METHOD_KEYS, PAYMENT_KIND_KEYS } from "./constants";
 import { matchTransactions, type Existing, type Match, type StatementTx } from "./statement";
@@ -266,6 +267,14 @@ export async function savePayment(id: string | null, formData: FormData): Promis
     if (!project) return fail("المشروع غير موجود.");
     data.clientId = project.clientId;
   }
+  if (id) {
+    // ما طُبع في فاتورة سارية لا يتغيّر من تحتها.
+    const [old] = await db.select({ amount: payments.amount, date: payments.date, clientId: payments.clientId, projectId: payments.projectId }).from(payments).where(eq(payments.id, id)).limit(1);
+    if (!old) return fail("الدفعة غير موجودة.");
+    const changed = old.amount !== data.amount || old.date !== data.date || (old.clientId ?? null) !== (data.clientId ?? null) || (old.projectId ?? null) !== (data.projectId ?? null);
+    const block = changed ? await invoicedPaymentBlock(db, id, "edit") : null;
+    if (block) return fail(block);
+  }
   let paymentId = id;
   if (id) await db.update(payments).set(data).where(eq(payments.id, id));
   else [{ id: paymentId }] = await db.insert(payments).values({ ...data, createdBy: user.id }).returning({ id: payments.id });
@@ -277,6 +286,8 @@ export async function savePayment(id: string | null, formData: FormData): Promis
 export async function deletePayment(id: string): Promise<ActionResult> {
   const user = await requireUser();
   const db = await getDb();
+  const block = await invoicedPaymentBlock(db, id, "delete");
+  if (block) return fail(block);
   const [row] = await db.delete(payments).where(eq(payments.id, id)).returning();
   if (!row) return fail("الدفعة غير موجودة.");
   const undoId = await audit(actorOf(user), { action: "delete", entity: "payment", entityId: id, summary: `حذف دفعة مستلمة بتاريخ ${row.date}`, amount: row.amount, snapshot: { row } });

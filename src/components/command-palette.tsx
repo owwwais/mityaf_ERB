@@ -5,6 +5,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, useTransition
 import {
   Calculator,
   FileSpreadsheet,
+  FileText,
   FolderKanban,
   HandCoins,
   LifeBuoy,
@@ -57,6 +58,7 @@ const COMMANDS: Command[] = [
   { id: "new-project", label: "مشروع جديد", group: "actions", icon: FolderKanban, keywords: "مشروع", href: "/projects", quick: "project" },
   { id: "new-ticket", label: "طلب دعم جديد", group: "actions", icon: LifeBuoy, keywords: "دعم مشكله عطل بلاغ", href: "/support", quick: "ticket" },
   { id: "new-interview", label: "سجّل مقابلة اكتشاف", group: "actions", icon: MessageSquarePlus, keywords: "مقابله عميل فرضيه الم فاتوره", href: "/plan", quick: "interview" },
+  { id: "new-invoice", label: "فاتورة جديدة", group: "actions", icon: FileText, keywords: "فاتوره ضريبيه مبسطه اصدار", href: "/invoices", quick: "invoice" },
   { id: "import-clients", label: "استيراد العملاء من Notion", group: "actions", icon: FileSpreadsheet, keywords: "notion csv عملاء", href: "/clients/import" },
   { id: "page-pipeline", label: "مسار المبيعات", group: "pages", icon: Users, keywords: "كانبان لوحه مراحل", href: "/clients?view=board" },
   { id: "new-subscription", label: "اشتراك جديد", group: "actions", icon: Repeat2, keywords: "اشتراك باقه شهري", href: "/subscriptions", quick: "subscription" },

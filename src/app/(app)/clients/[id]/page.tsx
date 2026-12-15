@@ -250,6 +250,8 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
                 />
               )}
               {client.interest && <Row label="مهتم بـ" value={client.interest} />}
+              {client.vatNumber && <Row label="الرقم الضريبي" value={<span dir="ltr" className="font-mono text-[13px]">{client.vatNumber}</span>} />}
+              {client.address && <Row label="العنوان" value={client.address} />}
               <Row label="أُضيف" value={date(client.createdAt.toISOString())} muted />
             </div>
             {client.notes && <p className="mt-3 border-t border-line pt-3 text-[13px] leading-relaxed text-ink-2">{client.notes}</p>}

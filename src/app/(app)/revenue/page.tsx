@@ -8,6 +8,8 @@ import { Modal } from "@/components/modal";
 import { Badge, Card, EmptyState, PageHeader, Stat } from "@/components/ui";
 import { currentMonth, dateShort, days, isMonth, money, monthLabel, pct } from "@/lib/format";
 import { getSettings } from "@/modules/core/queries";
+import { PaymentDocuments } from "@/modules/documents/components/payment-documents";
+import { billingSetup, invoicesForPayments } from "@/modules/documents/queries";
 import { deletePayment } from "@/modules/finance/actions";
 import { PaymentForm } from "@/modules/finance/components/forms";
 import { PAYMENT_KINDS, TREASURY_LABEL, type PaymentKind } from "@/modules/finance/constants";
@@ -23,14 +25,16 @@ export default async function RevenuePage({ searchParams }: { searchParams: Prom
   const now = currentMonth();
   const month = isMonth(sp.month) && sp.month <= now ? sp.month : now;
 
-  const [settings, lookups, rows, totals, projects, schedules] = await Promise.all([
+  const [settings, lookups, rows, totals, projects, schedules, billing] = await Promise.all([
     getSettings(),
     getFormLookups({ withClients: true }),
     listPayments({ month }),
     monthTotals(month),
     listProjects(),
     scheduleOverview(),
+    billingSetup(),
   ]);
+  const invoiced = await invoicesForPayments(rows.map((p) => p.id));
 
   const target = settings.monthlyRevenueTarget;
   const reached = target > 0 ? (totals.revenue / target) * 100 : 0;
@@ -124,6 +128,7 @@ export default async function RevenuePage({ searchParams }: { searchParams: Prom
                       <td className="cell-num font-semibold text-success">{money(p.amount)}</td>
                       <td className="cell-actions">
                         <div className="flex items-center">
+                          <PaymentDocuments payment={p} invoice={invoiced.get(p.id)} billing={billing} />
                           <Modal trigger={<Pencil size={15} />} triggerClassName="btn btn-ghost btn-icon text-ink-3" triggerLabel="تعديل" title="تعديل دفعة">
                             <PaymentForm payment={p} lookups={lookups} />
                           </Modal>

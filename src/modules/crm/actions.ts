@@ -7,7 +7,7 @@ import { getDb } from "@/db";
 import { clientActivities, clients, partners } from "@/db/schema";
 import { requireUser } from "@/lib/auth";
 import { todayISO } from "@/lib/format";
-import { fail, formObject, invalid, zChoice, zDate, zNumberOr, zOptionalDate, zOptionalId, zRequiredText, zText, type ActionResult, zYesNo } from "@/lib/validation";
+import { fail, formObject, invalid, zChoice, zDate, zNumberOr, zOptionalDate, zOptionalId, zRequiredText, zText, type ActionResult, zVatNumber, zYesNo } from "@/lib/validation";
 import { ACTIVITY_KIND_KEYS, ACTIVITY_KINDS, SOURCE_KEYS, STAGE_KEYS, STAGES, type Stage } from "./constants";
 import { findExisting, matchOwner, type ImportedClient } from "./import";
 import { actorOf, audit, sar } from "../core/audit";
@@ -30,6 +30,8 @@ const clientSchema = z.object({
   interviewedAt: zOptionalDate,
   painConfirmed: zYesNo,
   needsTaxInvoice: zYesNo,
+  vatNumber: zVatNumber,
+  address: zText(300),
 });
 
 export async function saveClient(id: string | null, formData: FormData): Promise<ActionResult> {

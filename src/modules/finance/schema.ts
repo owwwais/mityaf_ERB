@@ -1,4 +1,4 @@
-import { boolean, date, index, integer, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { boolean, date, index, integer, pgTable, serial, text, uuid } from "drizzle-orm/pg-core";
 import { bytea, createdAt, fxRate, id, money } from "../../db/columns";
 import { partners, users } from "../core/schema";
 import { clients } from "../crm/schema";
@@ -69,6 +69,8 @@ export const payments = pgTable(
     receivedBy: uuid().references(() => partners.id, { onDelete: "set null" }),
     method: text().notNull().default("transfer"),
     notes: text().notNull().default(""),
+    /** رقم سند القبض: تسلسل يُعطى عند التسجيل ولا يتغيّر، ويُحفظ عند التراجع عن الحذف. */
+    receiptNo: serial(),
     createdBy: uuid().references(() => users.id, { onDelete: "set null" }),
     createdAt: createdAt(),
   },

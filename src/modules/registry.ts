@@ -2,6 +2,7 @@ import {
   BarChart3,
   Calculator,
   CalendarCheck,
+  FileText,
   FolderKanban,
   HandCoins,
   History,
@@ -45,6 +46,7 @@ export const MODULES: ModuleDef[] = [
 
   { id: "expenses", label: "المصروفات", href: "/expenses", icon: Receipt, group: "finance" },
   { id: "revenue", label: "الإيرادات", href: "/revenue", icon: HandCoins, group: "finance" },
+  { id: "invoices", label: "الفواتير", href: "/invoices", icon: FileText, group: "finance" },
   { id: "subscriptions", label: "الاشتراكات", href: "/subscriptions", icon: Repeat2, group: "finance" },
   { id: "partners", label: "الشركاء والخزينة", href: "/partners", icon: Scale, group: "finance" },
   { id: "cash", label: "توقّع السيولة", href: "/cash", icon: TrendingUp, group: "finance" },

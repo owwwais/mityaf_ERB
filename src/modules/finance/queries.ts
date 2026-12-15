@@ -7,6 +7,7 @@ import {
   contributions,
   expenseCategories,
   expenses,
+  installments,
   operatingCosts,
   partners,
   payments,
@@ -180,6 +181,10 @@ export async function listPayments(filter: { month?: string; projectId?: string;
       projectName: projects.name,
       clientId: sql<string | null>`coalesce(${payments.clientId}, ${projects.clientId})`,
       clientName: sql<string | null>`coalesce(${clients.name}, ${projectClient.name})`,
+      clientVat: sql<string | null>`coalesce(${clients.vatNumber}, ${projectClient.vatNumber})`,
+      clientAddress: sql<string | null>`coalesce(${clients.address}, ${projectClient.address})`,
+      installmentTitle: installments.title,
+      receiptNo: payments.receiptNo,
       receivedBy: payments.receivedBy,
       receivedByName: partners.name,
     })
@@ -190,6 +195,7 @@ export async function listPayments(filter: { month?: string; projectId?: string;
     .leftJoin(partners, eq(payments.receivedBy, partners.id))
     .leftJoin(subscriptions, eq(payments.subscriptionId, subscriptions.id))
     .leftJoin(services, eq(subscriptions.serviceId, services.id))
+    .leftJoin(installments, eq(payments.installmentId, installments.id))
     .where(and(...conds))
     .orderBy(desc(payments.date), desc(payments.createdAt))
     .limit(limit);

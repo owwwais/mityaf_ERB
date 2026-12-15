@@ -11,6 +11,7 @@ export const AUDIT_ACTIONS = {
   status: "غيّر الحالة",
   login: "دخل",
   settings: "غيّر الإعدادات",
+  export: "صدّر",
 } as const;
 export type AuditAction = keyof typeof AUDIT_ACTIONS;
 
@@ -37,6 +38,8 @@ export const AUDIT_ENTITIES = {
   activity: "نشاط عميل",
   goal: "هدف",
   hypothesis: "فرضية",
+  invoice: "فاتورة",
+  backup: "نسخة احتياطية",
   system: "النظام",
 } as const;
 export type AuditEntity = keyof typeof AUDIT_ENTITIES;

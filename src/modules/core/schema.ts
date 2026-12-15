@@ -32,6 +32,13 @@ export const settings = pgTable("settings", {
   companyName: text().notNull().default("مطياف"),
   currency: text().notNull().default("ر.س"),
 
+  // بيانات الفوترة: تظهر في الفواتير وسندات القبض.
+  /** الرقم الضريبي (15 رقماً يبدأ وينتهي بـ 3). فارغ = غير مسجّل في ضريبة القيمة المضافة. */
+  vatNumber: text().notNull().default(""),
+  /** رقم السجل التجاري أو وثيقة العمل الحر. */
+  crNumber: text().notNull().default(""),
+  companyAddress: text().notNull().default(""),
+
   monthlyRevenueTarget: money().notNull().default(5000),
   monthlyExpenseCap: money().notNull().default(1000),
 

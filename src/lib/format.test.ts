@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ITEMS, countOf } from "./format";
+import { ITEMS, countOf, moneyFixed } from "./format";
 
 const plain = (s: string) => s.replace(/[⁦-⁩]/g, "");
 
@@ -13,5 +13,13 @@ describe("countOf", () => {
     expect(plain(countOf(99, ITEMS))).toBe("99 بنداً");
     expect(plain(countOf(100, ITEMS))).toBe("100 بند");
     expect(plain(countOf(103, ITEMS))).toBe("103 بنود");
+  });
+});
+
+describe("moneyFixed", () => {
+  it("always shows two decimals", () => {
+    expect(plain(moneyFixed(1000))).toBe("1,000.00 ر.س");
+    expect(plain(moneyFixed(869.555))).toBe("869.56 ر.س");
+    expect(plain(moneyFixed(Number.NaN))).toBe("0.00 ر.س");
   });
 });

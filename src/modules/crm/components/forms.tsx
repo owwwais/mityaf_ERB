@@ -44,6 +44,11 @@ export function ClientForm({ client, owners = [] }: { client?: Client; owners?: 
       <DateField label="تاريخ المقابلة" name="interviewedAt" defaultValue={client?.interviewedAt ?? ""} max={todayISO()} />
       <SelectField label="هل طريقته الحالية تكلفه وقتاً أو مالاً؟" name="painConfirmed" options={YES_NO} defaultValue={yesNo(client?.painConfirmed)} />
       <SelectField label="هل يحتاج فاتورة ضريبية؟" name="needsTaxInvoice" options={YES_NO} defaultValue={yesNo(client?.needsTaxInvoice)} />
+      <p className="border-t border-line pt-4 text-sm font-semibold sm:col-span-2">
+        بيانات الفوترة <span className="font-normal text-ink-3">· تُطبع في خانة المشتري في فواتيره</span>
+      </p>
+      <TextField label="الرقم الضريبي" name="vatNumber" dir="ltr" inputMode="numeric" defaultValue={client?.vatNumber} placeholder="3xxxxxxxxxxxxx3" hint="للمنشآت المسجّلة: تصدر لها فاتورة ضريبية كاملة بدل المبسطة." />
+      <TextField label="العنوان" name="address" defaultValue={client?.address} placeholder="المدينة، الحي، الشارع" />
     </ActionForm>
   );
 }
